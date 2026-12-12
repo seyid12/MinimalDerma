@@ -8,10 +8,12 @@
 *.dump.gpg
 *.sql.gz
 
-# Build artifacts & binaries
+# Build artifacts & binaries (keep bin/desktop/ release apps tracked)
 /salon-api
-/bin/
+/bin/*
+!/bin/desktop/
 *.exe
+!/bin/desktop/*.exe
 *.test
 *.out
 
