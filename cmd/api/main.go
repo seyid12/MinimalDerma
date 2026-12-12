@@ -321,7 +321,6 @@ func buildRouter(
 				r.Get("/settings/whatsapp", salonHandler.GetWhatsAppConfig)
 				r.Put("/settings/profile", salonHandler.UpsertTenantProfile)
 				r.Put("/settings/working-hours", appointmentHandler.UpsertWorkingHours)
-				r.Post("/services", salonHandler.CreateService)
 				r.Put("/services/{id}/resources", salonHandler.UpdateServiceResources)
 				r.Delete("/services/{id}", salonHandler.DeleteService)
 				r.Post("/zones", salonHandler.CreateZone)
@@ -334,6 +333,8 @@ func buildRouter(
 			// Owner + Reception write & reporting endpoints.
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRoles(auth.RoleSalonOwner, auth.RoleReception))
+				r.Post("/services", salonHandler.CreateService)
+				r.Patch("/services/{id}", salonHandler.UpdateService)
 				r.Post("/customers", salonHandler.CreateCustomer)
 				r.Patch("/customers/{id}", salonHandler.UpdateCustomer)
 				r.Delete("/customers/{id}", salonHandler.DeleteCustomer)
@@ -348,6 +349,8 @@ func buildRouter(
 				r.Delete("/customers/{id}/sessions/{eventId}", salonHandler.DeleteCustomerSession)
 				r.Get("/customers/{id}/report", salonHandler.GetCustomerReport)
 				r.Post("/packages", salonHandler.CreatePackage)
+				r.Put("/packages/bundles/{bundleId}", salonHandler.UpdateBundle)
+				r.Delete("/packages/bundles/{bundleId}", salonHandler.DeleteBundle)
 				r.Patch("/packages/{id}", salonHandler.UpdatePackage)
 				r.Delete("/packages/{id}", salonHandler.DeletePackage)
 				r.Post("/packages/{id}/freeze", salonHandler.FreezePackage)
@@ -364,6 +367,7 @@ func buildRouter(
 				r.Post("/finance/package-sales", financeHandler.CreatePackageSale)
 				r.Post("/finance/receivables", financeHandler.CreateReceivable)
 				r.Get("/finance/receivables", financeHandler.ListReceivables)
+				r.Get("/finance/installments", financeHandler.ListInstallments)
 				r.Delete("/finance/receivables/{id}", financeHandler.DeleteReceivable)
 				r.Patch("/finance/installments/{id}", financeHandler.UpdateInstallment)
 				r.Delete("/finance/installments/{id}", financeHandler.DeleteInstallment)
@@ -383,6 +387,7 @@ func buildRouter(
 			})
 
 			// Shared read & status update endpoints (salon_owner, reception, specialist).
+			r.Get("/dashboard/summary", salonHandler.DashboardSummary)
 			r.Get("/settings/profile", salonHandler.GetTenantProfile)
 			r.Get("/settings/working-hours", appointmentHandler.GetWorkingHours)
 			r.Get("/availability", appointmentHandler.GetAvailability)
@@ -393,6 +398,7 @@ func buildRouter(
 			r.Get("/zones", salonHandler.ListZones)
 			r.Get("/resources", salonHandler.ListResources)
 			r.Get("/packages", salonHandler.ListPackages)
+			r.Get("/packages/archived", salonHandler.ListArchivedPackages)
 			r.Get("/appointments", appointmentHandler.List)
 			r.Get("/appointments/{id}", appointmentHandler.Get)
 			r.Get("/appointments/{id}/slip", appointmentHandler.GetSlip)

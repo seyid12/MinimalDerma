@@ -1,0 +1,466 @@
+// MinimalDerma — Customer report, Bank receipt/dekont attachments & 3-up A4 Tahsilat Makbuzu.
+async function openCustomerReport(customerId) {
+  try {
+    const rep = await api(`/api/v1/customers/${customerId}/report`);
+    const c = rep.customer;
+    const sm = rep.summary;
+
+    const pkgRows = (rep.packages || []).length
+      ? rep.packages.map((p) => `
+          <tr>
+            <td>${escapeHTML(p.service_name)}${p.zone_names && p.zone_names.length ? `<div class="muted small">${escapeHTML(p.zone_names.join(', '))}</div>` : ''}</td>
+            <td>${p.used_sessions} / ${p.total_sessions}</td>
+            <td><strong>${p.remaining_sessions}</strong></td>
+            <td>${formatMoney(p.package_price)}</td>
+            <td>${escapeHTML(p.created_at)}</td>
+          </tr>`).join('')
+      : '<tr><td colspan="5" class="muted">Paket kaydı yok.</td></tr>';
+
+    const sessRows = (rep.appointments || []).length
+      ? rep.appointments.map((a) => `
+          <tr>
+            <td>${escapeHTML(a.local_date)} ${escapeHTML(a.local_time_range)}</td>
+            <td>${escapeHTML(a.service_name)}${a.zone_names && a.zone_names.length ? ` (${escapeHTML(a.zone_names.join(', '))})` : ''}</td>
+            <td>${escapeHTML(a.session_notes || '—')}</td>
+          </tr>`).join('')
+      : '<tr><td colspan="3" class="muted">Seans kaydı yok.</td></tr>';
+
+    const txRows = (rep.transactions || []).length
+      ? rep.transactions.map((t) => `
+          <tr>
+            <td>${escapeHTML(t.local_time)}</td>
+            <td>${t.tx_type === 'refund' ? 'İade' : 'Ödeme'}</td>
+            <td>${escapeHTML((t.methods || []).join(' + '))}</td>
+            <td><strong>${t.tx_type === 'refund' ? '-' : '+'}${formatMoney(t.total_amount)}</strong></td>
+            <td>${escapeHTML(t.note || '—')}</td>
+          </tr>`).join('')
+      : '<tr><td colspan="5" class="muted">Ödeme hareketi yok.</td></tr>';
+
+    $('#print-sheet').innerHTML = `
+      <div class="slip-header">
+        <h2>${escapeHTML(rep.salon_name)}</h2>
+        <div class="slip-subtitle">Müşteri Seans ve Ödeme Dökümü</div>
+        <div class="slip-ref">Tarih: ${escapeHTML(rep.generated_at)}</div>
+      </div>
+      <table class="slip-table">
+        <tr><td>Müşteri</td><td><strong>${escapeHTML(c.full_name)}</strong></td></tr>
+        <tr><td>Telefon</td><td>${escapeHTML(c.phone)}</td></tr>
+        <tr><td>Not</td><td>${escapeHTML(c.skin_type_notes || '—')}</td></tr>
+      </table>
+      <div class="report-kpi-row">
+        <div class="report-kpi"><span>Yapılan Seans</span><strong>${sm.completed_sessions}</strong></div>
+        <div class="report-kpi"><span>Kalan Paket Seansı</span><strong>${sm.package_remaining_sessions} / ${sm.package_total_sessions}</strong></div>
+        <div class="report-kpi"><span>Toplam Ödenen</span><strong>${formatMoney(sm.total_paid)}</strong></div>
+        <div class="report-kpi"><span>Kalan Borç</span><strong>${formatMoney(sm.remaining_balance)}</strong></div>
+      </div>
+      <h4 class="report-sec-title">1. Seans Paketleri</h4>
+      <table class="report-table">
+        <thead><tr><th>Hizmet / Bölgeler</th><th>Kullanılan</th><th>Kalan</th><th>Tutar</th><th>Tarih</th></tr></thead>
+        <tbody>${pkgRows}</tbody>
+      </table>
+      <h4 class="report-sec-title">2. Yapılan Seanslar</h4>
+      <table class="report-table">
+        <thead><tr><th>Tarih</th><th>Hizmet / Bölge</th><th>Not</th></tr></thead>
+        <tbody>${sessRows}</tbody>
+      </table>
+      <h4 class="report-sec-title">3. Ödeme Hareketleri</h4>
+      <table class="report-table">
+        <thead><tr><th>Tarih</th><th>İşlem</th><th>Yöntem</th><th>Tutar</th><th>Açıklama</th></tr></thead>
+        <tbody>${txRows}</tbody>
+      </table>
+      <div class="slip-footer">${escapeHTML(rep.salon_name)} • ${escapeHTML(rep.generated_at)}</div>
+    `;
+    $('#print-modal-title').textContent = 'Müşteri Döküm Raporu';
+    $('#print-modal-dialog').classList.remove('xl');
+    setPrintOrientation(false);
+    $('#print-modal').classList.remove('hidden');
+  } catch (err) {
+    showToast('Rapor hazırlanamadı: ' + err.message, 'error');
+  }
+}
+
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(String(reader.result || '')));
+    reader.addEventListener('error', () => reject(new Error('Dosya okunamadı.')));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function prepareReceiptAttachment(file) {
+  if (!file) return { name: '', data: '' };
+  const type = String(file.type || '').toLowerCase();
+  if (type === 'application/pdf') {
+    if (file.size > 4 * 1024 * 1024) {
+      throw new Error('PDF dekont dosyası en fazla 4 MB olabilir.');
+    }
+    const data = await readFileAsDataURL(file);
+    return { name: file.name || 'dekont.pdf', data };
+  }
+  if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(type)) {
+    throw new Error('Yalnızca PNG, JPG, WebP veya PDF dekont yüklenebilir.');
+  }
+
+  const rawURL = await readFileAsDataURL(file);
+  if (file.size <= 500 * 1024) {
+    return { name: file.name || 'dekont.jpg', data: rawURL };
+  }
+
+  // Auto-resize large smartphone photos cleanly to keep storage fast & lean.
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.addEventListener('load', () => {
+      const maxDim = 1600;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        const scale = maxDim / Math.max(w, h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const compressed = canvas.toDataURL('image/jpeg', 0.82);
+      const cleanName = (file.name || 'dekont').replace(/\.[^.]+$/, '') + '.jpg';
+      resolve({ name: cleanName, data: compressed });
+    });
+    img.addEventListener('error', () => reject(new Error('Görsel okunamadı.')));
+    img.src = rawURL;
+  });
+}
+
+function intToTurkishWords(n) {
+  const num = Math.floor(Math.max(0, Number(n) || 0));
+  if (num === 0) return 'Sıfır';
+  const ones = ['', 'Bir', 'İki', 'Üç', 'Dört', 'Beş', 'Altı', 'Yedi', 'Sekiz', 'Dokuz'];
+  const tens = ['', 'On', 'Yirmi', 'Otuz', 'Kırk', 'Elli', 'Altmış', 'Yetmiş', 'Seksen', 'Doksan'];
+  const scales = ['', 'Bin', 'Milyon', 'Milyar'];
+
+  function chunkToWords(c) {
+    const parts = [];
+    const h = Math.floor(c / 100);
+    const t = Math.floor((c % 100) / 10);
+    const o = c % 10;
+    if (h === 1) parts.push('Yüz');
+    else if (h > 1) parts.push(ones[h], 'Yüz');
+    if (t > 0) parts.push(tens[t]);
+    if (o > 0) parts.push(ones[o]);
+    return parts.join(' ');
+  }
+
+  const parts = [];
+  let rem = num;
+  let scaleIdx = 0;
+  while (rem > 0 && scaleIdx < scales.length) {
+    const chunk = rem % 1000;
+    if (chunk > 0) {
+      if (scaleIdx === 1 && chunk === 1) {
+        parts.unshift('Bin');
+      } else {
+        const w = chunkToWords(chunk);
+        parts.unshift(scales[scaleIdx] ? `${w} ${scales[scaleIdx]}` : w);
+      }
+    }
+    rem = Math.floor(rem / 1000);
+    scaleIdx++;
+  }
+  return parts.join(' ');
+}
+
+function amountToTurkishWords(amount) {
+  const totalCents = Math.round(Math.max(0, Number(amount || 0)) * 100);
+  const lira = Math.floor(totalCents / 100);
+  const kurus = totalCents % 100;
+  const liraText = intToTurkishWords(lira);
+  if (kurus > 0) {
+    return `Yalnız ${liraText} TL ${intToTurkishWords(kurus)} Kuruş`;
+  }
+  return `Yalnız ${liraText}`;
+}
+
+function formatMakbuzSiraNo(txId) {
+  const hex = String(txId || '').replace(/[^0-9a-f]/gi, '').slice(0, 6);
+  if (!hex) return '000001';
+  const n = (parseInt(hex, 16) % 999999) + 1;
+  return String(n).padStart(6, '0');
+}
+
+function buildMakbuzServicesLine(customer, rec) {
+  const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
+  const allCustPkgs = state.packages.filter(
+    (p) => p.customer_id === customer.id && p.status !== 'cancelled_settled' && p.status !== 'transferred'
+  );
+  let pkgs = allCustPkgs;
+  if (rec) {
+    if (rec.bundle_id) {
+      const bPkgs = allCustPkgs.filter((p) => p.bundle_id === rec.bundle_id);
+      if (bPkgs.length) pkgs = bPkgs;
+    } else if (rec.package_id) {
+      const sPkgs = allCustPkgs.filter((p) => p.id === rec.package_id);
+      if (sPkgs.length) pkgs = sPkgs;
+    }
+  }
+  const items = pkgs.map((p) => {
+    const name = formatPackageServiceName(p, svcMap);
+    const zones = Array.isArray(p.zone_names) && p.zone_names.length ? ` [${p.zone_names.join(', ')}]` : '';
+    const meta = [];
+    if (Number(p.total_sessions || 0) > 0) meta.push(`${p.total_sessions}s`);
+    if (Number(p.package_price || 0) > 0) meta.push(formatMoney(p.package_price));
+    return `${name}${zones}${meta.length ? ` (${meta.join(' • ')})` : ''}`;
+  });
+  const pkgSum = pkgs.reduce((acc, p) => acc + Number(p.package_price || 0), 0);
+  return {
+    text: items.length ? items.join(' + ') : ((rec && rec.description) || '—'),
+    count: pkgs.length,
+    total: Math.round(pkgSum * 100) / 100,
+  };
+}
+
+function renderMakbuz3Up({ customer, siraNo, dateStr, noteLine, servicesInfo, cashTotal, bankRows, grandTotal, modalTitle }) {
+  const prof = state.salonProfile || {};
+  const salonName = prof.display_name || prof.salon_name || (state.user && state.user.full_name) || 'MinimalDerma';
+  const salonTagline = prof.tagline || 'Epilasyon & Güzellik Merkezi';
+  const salonAddr = prof.address || '';
+  const salonPhone = prof.phone || '';
+
+  const rows = bankRows.slice(0, 3);
+  while (rows.length < 3) {
+    rows.push({ banka: '', sube: '', hesapNo: '', cekNo: '', vade: '', tutar: '' });
+  }
+  const wordsText = amountToTurkishWords(grandTotal);
+
+  const buildCol = (title, key, isAmt) => `
+    <table class="makbuz-col-table">
+      <thead><tr><th>${title}</th></tr></thead>
+      <tbody>
+        ${rows.map((r) => `<tr><td class="${isAmt ? 'amt' : ''}">${escapeHTML(r[key] || '')}</td></tr>`).join('')}
+      </tbody>
+    </table>`;
+
+  const singleMakbuzHTML = `
+    <div class="makbuz-card">
+      <div class="makbuz-top">
+        <div>
+          <div class="makbuz-brand-name">${escapeHTML(salonName)}</div>
+          <div class="makbuz-brand-sub">${escapeHTML(salonTagline)}</div>
+        </div>
+        <div class="makbuz-right-head">
+          <div class="makbuz-title">TAHSİLAT MAKBUZU</div>
+          ${salonAddr ? `<div>${escapeHTML(salonAddr)}</div>` : ''}
+          ${salonPhone ? `<div>Tel: ${escapeHTML(salonPhone)}</div>` : ''}
+          <div class="makbuz-tax-line">VERGİ DAİRESİ:</div>
+        </div>
+      </div>
+
+      <div class="makbuz-info-row">
+        <div class="makbuz-sayin-box">
+          <div class="makbuz-dot-line">
+            <span style="font-weight:700;">SAYIN</span>
+            <span><strong>${escapeHTML(customer.full_name)}</strong>${customer.phone ? ` (${escapeHTML(customer.phone)})` : ''}</span>
+          </div>
+          <div class="makbuz-dot-line">
+            <span>${escapeHTML(noteLine)}</span>
+          </div>
+        </div>
+        <div class="makbuz-meta-stack">
+          <div class="makbuz-sira-box">
+            <span>SIRA NO:</span>
+            <span class="makbuz-sira-no">${escapeHTML(siraNo)}</span>
+          </div>
+          <div class="makbuz-date-box">TARİH: ${escapeHTML(dateStr)}</div>
+        </div>
+      </div>
+
+      <div class="makbuz-services-box">
+        <strong>ALINAN HİZMETLER VE DETAYLARI${servicesInfo.count > 1 ? ` (${servicesInfo.count} Hizmet)` : ''}:</strong>
+        <span>${escapeHTML(servicesInfo.text)}</span>
+        ${servicesInfo.total > 0 ? `<span class="makbuz-svc-total">• Paket Toplamı: ${escapeHTML(formatMoney(servicesInfo.total))}</span>` : ''}
+      </div>
+
+      <div class="makbuz-cols-grid">
+        ${buildCol('BANKA', 'banka', false)}
+        ${buildCol('ŞUBE', 'sube', false)}
+        ${buildCol('HESAP NO', 'hesapNo', false)}
+        ${buildCol('ÇEK NO', 'cekNo', false)}
+        ${buildCol('VADE', 'vade', false)}
+        ${buildCol('TUTAR', 'tutar', true)}
+      </div>
+
+      <div class="makbuz-bottom-row">
+        <div class="makbuz-words-box">
+          <div class="makbuz-dot-line">
+            <span>Yukarıda yazılı</span>
+            <strong>${escapeHTML(wordsText)}</strong>
+          </div>
+          <div class="makbuz-dot-line" style="justify-content:flex-end;">
+            <span>TL. Çek / Nakit olarak tahsil edilmiştir.</span>
+          </div>
+        </div>
+        <div class="makbuz-totals-grid">
+          <div class="makbuz-tot-label">NAKİT</div>
+          <div class="makbuz-tot-val">${cashTotal > 0 ? escapeHTML(formatMoney(cashTotal)) : ''}</div>
+          <div class="makbuz-tot-label">TOPLAM</div>
+          <div class="makbuz-tot-val">${escapeHTML(formatMoney(grandTotal))}</div>
+        </div>
+      </div>
+    </div>`;
+
+  $('#print-modal-title').textContent = modalTitle || 'Tahsilat Makbuzu (A4 — 3 Adet)';
+  $('#print-modal-dialog').classList.remove('xl');
+  setPrintOrientation(false, '5mm 7mm');
+  $('#print-sheet').innerHTML = `
+    <div class="makbuz-a4-stack">
+      ${singleMakbuzHTML}
+      <div class="makbuz-cut-line">✂ Kesim Çizgisi</div>
+      ${singleMakbuzHTML}
+      <div class="makbuz-cut-line">✂ Kesim Çizgisi</div>
+      ${singleMakbuzHTML}
+    </div>
+  `;
+  $('#print-modal').classList.remove('hidden');
+}
+
+function openPaymentMakbuz(txId) {
+  const tx = state.customerTransactions.find((t) => t.id === txId);
+  const c = state.customers.find((x) => x.id === state.selectedCustomerId);
+  if (!tx || !c) return;
+
+  const txDateObj = new Date(tx.created_at);
+  const txDateStr = Number.isNaN(txDateObj.getTime())
+    ? formatDateTR(todayISO())
+    : `${String(txDateObj.getDate()).padStart(2, '0')} / ${String(txDateObj.getMonth() + 1).padStart(2, '0')} / ${txDateObj.getFullYear()}`;
+  const rec = state.receivables.find((r) => r.id === tx.receivable_id);
+  const servicesInfo = buildMakbuzServicesLine(c, rec);
+  const noteParts = [];
+  if (tx.note) noteParts.push(tx.note);
+  if (Number(c.remaining_balance || 0) > 0) noteParts.push(`Kalan Borç: ${formatMoney(c.remaining_balance)}`);
+  else noteParts.push('Borç Kapandı');
+
+  let cashTotal = 0;
+  const bankRows = [];
+  for (const sp of Array.isArray(tx.splits) ? tx.splits : []) {
+    const amt = Number(sp.amount || 0);
+    if (sp.method === 'cash') {
+      cashTotal += amt;
+    } else {
+      bankRows.push({
+        banka: METHOD_LABELS[sp.method] || sp.method || '',
+        sube: '',
+        hesapNo: sp.reference || '',
+        cekNo: '',
+        vade: txDateStr.replace(/\s+/g, ''),
+        tutar: formatMoney(amt),
+      });
+    }
+  }
+
+  renderMakbuz3Up({
+    customer: c,
+    siraNo: formatMakbuzSiraNo(tx.id),
+    dateStr: txDateStr,
+    noteLine: noteParts.join(' • '),
+    servicesInfo,
+    cashTotal,
+    bankRows,
+    grandTotal: Number(tx.total_amount || 0),
+    modalTitle: 'Tahsilat Makbuzu (A4 — 3 Adet)',
+  });
+}
+
+function openCombinedCustomerMakbuz() {
+  const c = state.customers.find((x) => x.id === state.selectedCustomerId);
+  if (!c) return;
+  const collections = state.customerTransactions.filter((t) => t.tx_type !== 'refund');
+  if (!collections.length) return;
+
+  const now = new Date();
+  const dateStr = `${String(now.getDate()).padStart(2, '0')} / ${String(now.getMonth() + 1).padStart(2, '0')} / ${now.getFullYear()}`;
+  const servicesInfo = buildMakbuzServicesLine(c, null);
+
+  let cashTotal = 0;
+  let grandTotal = 0;
+  const bankByMethod = new Map();
+  for (const tx of collections) {
+    grandTotal += Number(tx.total_amount || 0);
+    for (const sp of Array.isArray(tx.splits) ? tx.splits : []) {
+      const amt = Number(sp.amount || 0);
+      if (sp.method === 'cash') {
+        cashTotal += amt;
+      } else {
+        const label = METHOD_LABELS[sp.method] || sp.method || 'Diğer';
+        bankByMethod.set(label, (bankByMethod.get(label) || 0) + amt);
+      }
+    }
+  }
+  const bankRows = Array.from(bankByMethod.entries()).map(([banka, amt]) => ({
+    banka,
+    sube: '',
+    hesapNo: '',
+    cekNo: '',
+    vade: dateStr.replace(/\s+/g, ''),
+    tutar: formatMoney(amt),
+  }));
+
+  const noteParts = [`Toplu Tahsilat (${collections.length} İşlem)`];
+  if (Number(c.remaining_balance || 0) > 0) noteParts.push(`Kalan Borç: ${formatMoney(c.remaining_balance)}`);
+  else noteParts.push('Tüm Borç Ödendi');
+
+  renderMakbuz3Up({
+    customer: c,
+    siraNo: formatMakbuzSiraNo(collections[0].id),
+    dateStr,
+    noteLine: noteParts.join(' • '),
+    servicesInfo,
+    cashTotal: Math.round(cashTotal * 100) / 100,
+    bankRows,
+    grandTotal: Math.round(grandTotal * 100) / 100,
+    modalTitle: 'Toplam Tahsilat Makbuzu (A4 — 3 Adet)',
+  });
+}
+
+async function openReceiptPreview(txId) {
+  try {
+    const rec = await api(`/api/v1/finance/payments/${txId}/receipt`);
+    state.viewingReceipt = rec;
+    $('#receipt-modal-title').textContent = rec.file_name || 'Banka Dekontu';
+    $('#receipt-modal-sub').textContent = rec.mime_type === 'application/pdf' ? 'PDF Dekont Dosyası' : 'Dekont Görseli';
+    const body = $('#receipt-preview-body');
+    if (rec.mime_type === 'application/pdf') {
+      body.innerHTML = `
+        <div class="info-preview-box" style="padding:28px;">
+          <strong>${escapeHTML(rec.file_name || 'dekont.pdf')}</strong>
+          <p class="muted small" style="margin:8px 0 0;">PDF dekontu görüntülemek veya kaydetmek için yukarıdaki <strong>İndir / Aç</strong> butonuna tıklayın.</p>
+        </div>`;
+    } else {
+      body.innerHTML = `<img src="${rec.data_url}" alt="Banka Dekontu" style="max-width:100%;max-height:66vh;border-radius:8px;border:1px solid var(--border);" />`;
+    }
+    $('#receipt-modal').classList.remove('hidden');
+  } catch (err) {
+    showToast('Dekont açılamadı: ' + err.message, 'error');
+  }
+}
+
+function downloadViewingReceipt() {
+  const rec = state.viewingReceipt;
+  if (!rec || !rec.data_url) return;
+  const parts = rec.data_url.split(',');
+  if (parts.length < 2) return;
+  const bin = atob(parts[1]);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  const blob = new Blob([arr], { type: rec.mime_type || 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = rec.file_name || 'dekont';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}

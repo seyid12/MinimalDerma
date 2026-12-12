@@ -1,0 +1,736 @@
+// MinimalDerma — Service/sub-type resolution, Package/Bundle creation & edit modals, Session & Payment modals.
+function inferServiceMetaFromName(name) {
+  const low = String(name || '').toLocaleLowerCase('tr-TR');
+  if (low.includes('lazer') || low.includes('epilasyon') || low.includes('alex') || low.includes('diode') || low.includes('buz') || low.includes('iğneli') || low.includes('igneli')) {
+    return { category: 'laser_epilation', supports_zones: true };
+  }
+  if (low.includes('cilt') || low.includes('bakım') || low.includes('bakim') || low.includes('hydra') || low.includes('peeling') || low.includes('dermapen') || low.includes('akne') || low.includes('leke')) {
+    return { category: 'skin_care', supports_zones: false };
+  }
+  if (low.includes('g5') || low.includes('incelme') || low.includes('kavitasyon') || low.includes('radyofrekans') || low.includes('ems') || low.includes('lipoliz') || low.includes('lenf') || low.includes('selülit')) {
+    return { category: 'body_contouring', supports_zones: false };
+  }
+  if (low.includes('kaş') || low.includes('kas') || low.includes('kirpik') || low.includes('makyaj') || low.includes('microblading') || low.includes('lifting') || low.includes('laminasyon') || low.includes('dudak') || low.includes('dipliner') || low.includes('eyeliner')) {
+    return { category: 'brow_lash_pmu', supports_zones: false };
+  }
+  if (low.includes('tırnak') || low.includes('tirnak') || low.includes('oje') || low.includes('manikür') || low.includes('manikur') || low.includes('pedikür') || low.includes('pedikur') || low.includes('protez') || low.includes('parafin')) {
+    return { category: 'nail_care', supports_zones: false };
+  }
+  return { category: 'classic_beauty', supports_zones: false };
+}
+
+async function resolveServiceAndSubType({ serviceVal, manualServiceName, manualSubType, subTypeSelectVal, subTypeCustomVal, hasZones }) {
+  if (serviceVal === MANUAL_OPTION) {
+    const name = String(manualServiceName || '').trim();
+    if (!name) {
+      throw new Error('Lütfen manuel hizmet adını yazınız.');
+    }
+    const sub = String(manualSubType || '').trim();
+    const existing = state.services.find((s) => String(s.name || '').toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'));
+    if (existing) {
+      if (sub) {
+        const curSubs = Array.isArray(existing.sub_types) ? existing.sub_types : [];
+        if (!curSubs.some((x) => x.toLocaleLowerCase('tr-TR') === sub.toLocaleLowerCase('tr-TR'))) {
+          try {
+            const updated = await api(`/api/v1/services/${existing.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ sub_types: [...curSubs, sub], has_sub_types: true }),
+            });
+            existing.sub_types = updated.sub_types || [...curSubs, sub];
+          } catch (_) {}
+        }
+      }
+      return { serviceId: existing.id, subType: sub };
+    }
+
+    const meta = inferServiceMetaFromName(name);
+    const created = await api('/api/v1/services', {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        category: meta.category,
+        supports_zones: meta.supports_zones || Boolean(hasZones),
+        sub_types: sub ? [sub] : [],
+        pricing_mode: 'fixed',
+        duration_min: 30,
+        buffer_min: 0,
+        price: 0,
+      }),
+    });
+    if (created && created.id) {
+      state.services.push(created);
+    }
+    return { serviceId: created.id, subType: sub };
+  }
+
+  let sub = String(subTypeSelectVal || '').trim();
+  if (sub === MANUAL_OPTION) {
+    sub = String(subTypeCustomVal || '').trim();
+    if (sub) {
+      const svc = state.services.find((s) => s.id === serviceVal);
+      const curSubs = svc && Array.isArray(svc.sub_types) ? svc.sub_types : [];
+      if (svc && !curSubs.some((x) => x.toLocaleLowerCase('tr-TR') === sub.toLocaleLowerCase('tr-TR'))) {
+        try {
+          const updated = await api(`/api/v1/services/${svc.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ sub_types: [...curSubs, sub], has_sub_types: true }),
+          });
+          svc.sub_types = updated.sub_types || [...curSubs, sub];
+        } catch (_) {}
+      }
+    }
+  }
+  return { serviceId: serviceVal, subType: sub };
+}
+
+function renderSubTypeSelect(wrapEl, selectEl, customEl, serviceId, selectedVal) {
+  if (serviceId === MANUAL_OPTION) {
+    wrapEl.classList.add('hidden');
+    selectEl.innerHTML = '<option value=""></option>';
+    selectEl.value = '';
+    if (customEl) {
+      customEl.classList.add('hidden');
+      customEl.value = '';
+    }
+    return;
+  }
+  const svc = state.services.find((s) => s.id === serviceId);
+  const list = svc && Array.isArray(svc.sub_types) ? svc.sub_types.slice() : [];
+  const sel = String(selectedVal || '').trim();
+  if (sel && !list.some((x) => x.toLowerCase() === sel.toLowerCase())) {
+    list.unshift(sel);
+  }
+  if (!list.length) {
+    wrapEl.classList.add('hidden');
+    selectEl.innerHTML = '<option value=""></option>';
+    selectEl.value = '';
+    if (customEl) {
+      customEl.classList.add('hidden');
+      customEl.value = '';
+    }
+    return;
+  }
+  selectEl.innerHTML = `<option value="">— Seçiniz (Opsiyonel) —</option>`
+    + list.map((st) => `
+        <option value="${escapeHTML(st)}" ${st.toLowerCase() === sel.toLowerCase() ? 'selected' : ''}>${escapeHTML(st)}</option>
+      `).join('')
+    + `<option value="${MANUAL_OPTION}">+ Manuel alt başlık yaz...</option>`;
+  if (customEl) {
+    customEl.classList.add('hidden');
+    customEl.value = '';
+  }
+  wrapEl.classList.remove('hidden');
+}
+
+function toggleManualServiceFields(prefix, serviceId) {
+  const isManual = serviceId === MANUAL_OPTION;
+  const wrap = $(`#${prefix}-manual-service-wrap`);
+  const nameInput = $(`#${prefix}-manual-service`);
+  const subInput = $(`#${prefix}-manual-subtype`);
+  if (wrap) wrap.classList.toggle('hidden', !isManual);
+  if (nameInput) {
+    nameInput.required = isManual;
+    if (!isManual) nameInput.value = '';
+  }
+  if (subInput && !isManual) subInput.value = '';
+}
+
+async function resolveServiceWithSubTypes({ serviceVal, manualServiceName, subTypesToSave, hasZones }) {
+  const cleanSubs = Array.from(new Set((subTypesToSave || []).map((x) => String(x || '').trim()).filter(Boolean)));
+  if (serviceVal === MANUAL_OPTION) {
+    const name = String(manualServiceName || '').trim();
+    if (!name) {
+      throw new Error('Lütfen manuel hizmet adını yazınız.');
+    }
+    const existing = state.services.find((s) => String(s.name || '').toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'));
+    if (existing) {
+      const curSubs = Array.isArray(existing.sub_types) ? existing.sub_types.slice() : [];
+      let changed = false;
+      for (const sub of cleanSubs) {
+        if (!curSubs.some((x) => x.toLocaleLowerCase('tr-TR') === sub.toLocaleLowerCase('tr-TR'))) {
+          curSubs.push(sub);
+          changed = true;
+        }
+      }
+      if (changed) {
+        try {
+          const updated = await api(`/api/v1/services/${existing.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ sub_types: curSubs, has_sub_types: true }),
+          });
+          existing.sub_types = updated.sub_types || curSubs;
+        } catch (_) {}
+      }
+      return existing.id;
+    }
+
+    const meta = inferServiceMetaFromName(name);
+    const created = await api('/api/v1/services', {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        category: meta.category,
+        supports_zones: meta.supports_zones || Boolean(hasZones),
+        sub_types: cleanSubs,
+        pricing_mode: 'fixed',
+        duration_min: 30,
+        buffer_min: 0,
+        price: 0,
+      }),
+    });
+    if (created && created.id) {
+      state.services.push(created);
+    }
+    return created.id;
+  }
+
+  if (cleanSubs.length) {
+    const svc = state.services.find((s) => s.id === serviceVal);
+    if (svc) {
+      const curSubs = Array.isArray(svc.sub_types) ? svc.sub_types.slice() : [];
+      let changed = false;
+      for (const sub of cleanSubs) {
+        if (!curSubs.some((x) => x.toLocaleLowerCase('tr-TR') === sub.toLocaleLowerCase('tr-TR'))) {
+          curSubs.push(sub);
+          changed = true;
+        }
+      }
+      if (changed) {
+        try {
+          const updated = await api(`/api/v1/services/${svc.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ sub_types: curSubs, has_sub_types: true }),
+          });
+          svc.sub_types = updated.sub_types || curSubs;
+        } catch (_) {}
+      }
+    }
+  }
+  return serviceVal;
+}
+
+function buildSaleItemCardHTML(idx, defaultSessions, defaultPrice) {
+  const hasServices = state.services.length > 0;
+  const svcOptions = state.services
+    .map((s) => `<option value="${escapeHTML(s.id)}">${escapeHTML(s.name)}</option>`)
+    .join('')
+    + `<option value="${MANUAL_OPTION}" ${!hasServices ? 'selected' : ''}>+ Listede yok — Manuel hizmet yaz...</option>`;
+
+  return `
+    <div class="sale-item-card" data-sale-item>
+      <div class="sale-item-header">
+        <strong class="small" data-sale-item-title>Hizmet #${idx + 1}</strong>
+        <button type="button" class="btn xs danger-outline" data-sale-remove-item>Kaldır</button>
+      </div>
+      <label>Hizmet
+        <select data-sale-field="service" required>${svcOptions}</select>
+      </label>
+      <div data-sale-manual-wrap class="hidden">
+        <label>Hizmet Adı (Manuel)
+          <input data-sale-field="manual-service" placeholder="Örn: Cilt Bakımı, İpek Kirpik, G5" />
+        </label>
+      </div>
+      <div data-sale-subtypes-wrap class="split-box" style="padding:8px 10px;">
+        <div class="small muted" style="margin-bottom:5px;">Alt Başlıklar / Çeşitler (Birden fazla seçebilir veya ekleyebilirsiniz)</div>
+        <div data-sale-subtypes-list class="zone-chip-grid"></div>
+        <div class="subtype-inline-add">
+          <input type="text" data-sale-add-subtype-input placeholder="Yeni alt başlık ekle (virgülle birden fazla yazılabilir)..." />
+          <button type="button" class="btn xs ghost" data-sale-add-subtype-btn>+ Ekle</button>
+        </div>
+        <div data-sale-split-wrap class="hidden" style="margin-top:8px;">
+          <label class="inline-check small">
+            <input type="checkbox" data-sale-field="split-subtypes" checked />
+            Her alt başlık için ayrı seans sayısı ve ücret belirle
+          </label>
+        </div>
+        <div data-sale-subtype-rows class="subtype-breakdown hidden"></div>
+      </div>
+      <div data-sale-zones-wrap class="split-box hidden" style="padding:8px 10px;">
+        <div class="small muted" style="margin-bottom:5px;">Bölgeler (opsiyonel)</div>
+        <div data-sale-zones-list class="zone-chip-grid"></div>
+      </div>
+      <div data-sale-base-pricing class="grid-2">
+        <label>Seans Sayısı
+          <input data-sale-field="sessions" type="number" min="1" value="${defaultSessions}" required />
+        </label>
+        <label>Hizmet Ücreti (₺)
+          <input data-sale-field="price" type="number" min="0" step="0.01" value="${defaultPrice}" required />
+        </label>
+      </div>
+    </div>`;
+}
+
+function getCheckedSubTypes(rowEl) {
+  return Array.from(rowEl.querySelectorAll('[data-sale-subtype-cb]:checked')).map((cb) => cb.value);
+}
+
+function isRowSplitSubTypesActive(rowEl) {
+  const checked = getCheckedSubTypes(rowEl);
+  const splitCb = rowEl.querySelector('[data-sale-field="split-subtypes"]');
+  return checked.length >= 2 && Boolean(splitCb && splitCb.checked);
+}
+
+function syncSaleItemSubTypeRows(rowEl) {
+  if (!rowEl) return;
+  const checked = getCheckedSubTypes(rowEl);
+  const splitWrap = rowEl.querySelector('[data-sale-split-wrap]');
+  const rowsBox = rowEl.querySelector('[data-sale-subtype-rows]');
+  const basePricing = rowEl.querySelector('[data-sale-base-pricing]');
+  const baseSessionsEl = rowEl.querySelector('[data-sale-field="sessions"]');
+  const basePriceEl = rowEl.querySelector('[data-sale-field="price"]');
+
+  splitWrap.classList.toggle('hidden', checked.length < 2);
+  const splitActive = isRowSplitSubTypesActive(rowEl);
+
+  if (!splitActive) {
+    rowsBox.classList.add('hidden');
+    rowsBox.innerHTML = '';
+    basePricing.classList.remove('hidden');
+    if (baseSessionsEl) baseSessionsEl.required = true;
+    if (basePriceEl) basePriceEl.required = true;
+    updateSalePreview();
+    return;
+  }
+
+  // Preserve any already-entered session/price values for each sub-type.
+  const existingVals = {};
+  rowsBox.querySelectorAll('[data-subtype-row]').forEach((r) => {
+    const k = r.dataset.subtypeRow;
+    existingVals[k] = {
+      sessions: r.querySelector('[data-sub-sessions]')?.value || '6',
+      price: r.querySelector('[data-sub-price]')?.value || '0',
+    };
+  });
+
+  const fallbackSess = Number(baseSessionsEl?.value || 6) || 6;
+  rowsBox.innerHTML = `
+    <div class="subtype-breakdown-head muted small">
+      <span>Alt Başlık</span>
+      <span>Seans</span>
+      <span>Ücret (₺)</span>
+    </div>`
+    + checked.map((st) => {
+        const prev = existingVals[st] || { sessions: String(fallbackSess), price: '0' };
+        return `
+          <div class="subtype-breakdown-row" data-subtype-row="${escapeHTML(st)}">
+            <strong class="small">${escapeHTML(st)}</strong>
+            <input type="number" min="1" value="${escapeHTML(prev.sessions)}" data-sub-sessions required />
+            <input type="number" min="0" step="0.01" value="${escapeHTML(prev.price)}" data-sub-price required />
+          </div>`;
+      }).join('');
+  rowsBox.classList.remove('hidden');
+  basePricing.classList.add('hidden');
+  if (baseSessionsEl) baseSessionsEl.required = false;
+  if (basePriceEl) basePriceEl.required = false;
+  updateSalePreview();
+}
+
+function addCustomSubTypesToRow(rowEl, rawText) {
+  const names = String(rawText || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!names.length) return;
+  const listEl = rowEl.querySelector('[data-sale-subtypes-list]');
+  const existing = new Set(Array.from(listEl.querySelectorAll('[data-sale-subtype-cb]')).map((cb) => cb.value.toLocaleLowerCase('tr-TR')));
+  for (const nm of names) {
+    const low = nm.toLocaleLowerCase('tr-TR');
+    if (existing.has(low)) {
+      const match = Array.from(listEl.querySelectorAll('[data-sale-subtype-cb]')).find((cb) => cb.value.toLocaleLowerCase('tr-TR') === low);
+      if (match) match.checked = true;
+      continue;
+    }
+    existing.add(low);
+    const lbl = document.createElement('label');
+    lbl.className = 'zone-chip';
+    lbl.innerHTML = `<input type="checkbox" data-sale-subtype-cb value="${escapeHTML(nm)}" checked /><span>${escapeHTML(nm)}</span>`;
+    listEl.appendChild(lbl);
+  }
+  syncSaleItemSubTypeRows(rowEl);
+}
+
+function syncSaleItemRowUI(rowEl) {
+  if (!rowEl) return;
+  const svcVal = rowEl.querySelector('[data-sale-field="service"]').value;
+  const isManual = svcVal === MANUAL_OPTION;
+
+  const manualWrap = rowEl.querySelector('[data-sale-manual-wrap]');
+  const manualInput = rowEl.querySelector('[data-sale-field="manual-service"]');
+  manualWrap.classList.toggle('hidden', !isManual);
+  manualInput.required = isManual;
+  if (!isManual) {
+    manualInput.value = '';
+  }
+
+  const svc = state.services.find((s) => s.id === svcVal);
+  const subListEl = rowEl.querySelector('[data-sale-subtypes-list]');
+  const subTypes = svc && Array.isArray(svc.sub_types) ? svc.sub_types : [];
+  subListEl.innerHTML = subTypes.map((st) => `
+    <label class="zone-chip">
+      <input type="checkbox" data-sale-subtype-cb value="${escapeHTML(st)}" />
+      <span>${escapeHTML(st)}</span>
+    </label>`).join('');
+  const addSubInput = rowEl.querySelector('[data-sale-add-subtype-input]');
+  if (addSubInput) addSubInput.value = '';
+  syncSaleItemSubTypeRows(rowEl);
+
+  const zonesWrap = rowEl.querySelector('[data-sale-zones-wrap]');
+  const zonesList = rowEl.querySelector('[data-sale-zones-list]');
+  if ((!isManual && (!svc || !svc.supports_zones)) || !state.zones.length) {
+    zonesWrap.classList.add('hidden');
+    zonesList.innerHTML = '';
+  } else {
+    zonesList.innerHTML = state.zones.map((z) => `
+      <label class="zone-chip">
+        <input type="checkbox" value="${escapeHTML(z.name)}" />
+        <span>${escapeHTML(z.name)}</span>
+      </label>`).join('');
+    zonesWrap.classList.remove('hidden');
+  }
+}
+
+function refreshSaleItemsChrome() {
+  const rows = Array.from(document.querySelectorAll('#sale-items-list [data-sale-item]'));
+  rows.forEach((row, idx) => {
+    const titleEl = row.querySelector('[data-sale-item-title]');
+    if (titleEl) titleEl.textContent = `Hizmet #${idx + 1}`;
+    const rmBtn = row.querySelector('[data-sale-remove-item]');
+    if (rmBtn) rmBtn.classList.toggle('hidden', rows.length <= 1);
+  });
+  updateSalePreview();
+}
+
+function addSaleItemRow(defaultSessions, defaultPrice) {
+  const container = $('#sale-items-list');
+  const idx = container.querySelectorAll('[data-sale-item]').length;
+  const temp = document.createElement('div');
+  temp.innerHTML = buildSaleItemCardHTML(idx, defaultSessions ?? 6, defaultPrice ?? 0).trim();
+  const rowEl = temp.firstElementChild;
+  container.appendChild(rowEl);
+  syncSaleItemRowUI(rowEl);
+  refreshSaleItemsChrome();
+  return rowEl;
+}
+
+function getSaleItemsSummary() {
+  const rows = Array.from(document.querySelectorAll('#sale-items-list [data-sale-item]'));
+  let total = 0;
+  let itemCount = 0;
+  for (const row of rows) {
+    if (isRowSplitSubTypesActive(row)) {
+      const subRows = Array.from(row.querySelectorAll('[data-subtype-row]'));
+      for (const sr of subRows) {
+        total += Math.max(0, Number(sr.querySelector('[data-sub-price]')?.value || 0));
+        itemCount++;
+      }
+    } else {
+      total += Math.max(0, Number(row.querySelector('[data-sale-field="price"]')?.value || 0));
+      itemCount++;
+    }
+  }
+  return { total: Math.round(total * 100) / 100, itemCount };
+}
+
+function updateSalePreview() {
+  const { total, itemCount } = getSaleItemsSummary();
+  const down = Number($('#sale-down').value || 0);
+  const count = Number($('#sale-inst-count').value || 0);
+  const rem = Math.max(0, total - down);
+  $('#sale-total-display').textContent = formatMoney(total);
+  $('#sale-down-method-wrap').classList.toggle('hidden', down <= 0);
+  const prefix = itemCount > 1 ? `${itemCount} kalem • Toplam ${formatMoney(total)} • ` : '';
+  if (total <= 0) {
+    $('#sale-preview').textContent = `${prefix}Ücretsiz / fiyatsız paket olarak kaydedilir.`;
+    return;
+  }
+  if (rem <= 0) {
+    $('#sale-preview').textContent = `${prefix}Peşin ödeme: ${formatMoney(total)} (taksit kalmaz).`;
+    return;
+  }
+  if (count > 0) {
+    const per = rem / count;
+    $('#sale-preview').textContent = `${prefix}${formatMoney(down)} peşinat + ${count} taksit × ~${formatMoney(per)} (Kalan: ${formatMoney(rem)})`;
+  } else {
+    $('#sale-preview').textContent = `${prefix}${formatMoney(down)} peşinat + ${formatMoney(rem)} tek vadeli kalan borç.`;
+  }
+}
+
+function openSaleModal() {
+  const container = $('#sale-items-list');
+  container.innerHTML = '';
+  const firstRow = addSaleItemRow(8, 0);
+  $('#sale-down').value = '0';
+  $('#sale-inst-count').value = '3';
+  $('#sale-first-due').value = todayISO(30);
+  const saleRecFile = $('#sale-receipt-file');
+  if (saleRecFile) saleRecFile.value = '';
+  updateSalePreview();
+  $('#sale-modal').classList.remove('hidden');
+  const firstSel = firstRow.querySelector('[data-sale-field="service"]');
+  if (firstSel && firstSel.value === MANUAL_OPTION) {
+    firstRow.querySelector('[data-sale-field="manual-service"]')?.focus();
+  }
+}
+
+function openUseSessionModal(pkgId) {
+  const pkg = state.packages.find((p) => p.id === pkgId);
+  if (!pkg) return;
+  const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
+  const nextNo = Number(pkg.total_sessions || 0) - Number(pkg.remaining_sessions || 0) + 1;
+  $('#use-session-pkg-id').value = pkg.id;
+  $('#use-session-note').value = '';
+  $('#use-session-info').textContent = `${formatPackageServiceName(pkg, svcMap)} — ${nextNo}. seans işlenecek (Kalan: ${pkg.remaining_sessions} → ${pkg.remaining_sessions - 1})`;
+  $('#use-session-modal').classList.remove('hidden');
+}
+
+function updatePayPreview() {
+  const ctx = state.payCtx || { instRemaining: 0, recRemaining: 0 };
+  const amt = Number($('#pay-amount').value || 0);
+  const box = $('#pay-preview');
+  if (amt <= 0) {
+    box.className = 'settle-banner balance_due small';
+    box.textContent = 'Tahsil edilecek tutarı giriniz.';
+    return;
+  }
+  if (ctx.recRemaining > 0 && amt > ctx.recRemaining + 0.01) {
+    box.className = 'settle-banner balance_due small';
+    box.textContent = `Girilen tutar toplam kalan borçtan (${formatMoney(ctx.recRemaining)}) fazla olamaz.`;
+    return;
+  }
+  box.className = 'settle-banner even small';
+  if (ctx.recRemaining > 0 && Math.abs(amt - ctx.recRemaining) <= 0.01) {
+    box.textContent = 'Tüm kalan borç tamamen kapanır.';
+  } else if (amt > ctx.instRemaining + 0.01) {
+    const extra = amt - ctx.instRemaining;
+    box.textContent = `Bu taksit kapanır ve fazla ödenen ${formatMoney(extra)} otomatik olarak sonraki taksitlerden düşülür.`;
+  } else if (amt < ctx.instRemaining - 0.01) {
+    const left = ctx.instRemaining - amt;
+    box.textContent = `Kısmi ödeme: Bu taksitten ${formatMoney(left)} kalır.`;
+  } else {
+    box.textContent = 'Bu taksit tamamen kapanır.';
+  }
+}
+
+function openPayModal(receivableId, suggestedAmount, label, receivableRemaining) {
+  const instRem = Number(suggestedAmount || 0);
+  const recRem = Math.max(instRem, Number(receivableRemaining || instRem));
+  state.payCtx = { instRemaining: instRem, recRemaining: recRem };
+  $('#pay-receivable-id').value = receivableId;
+  $('#pay-amount').value = instRem.toFixed(2);
+  $('#pay-amount').max = recRem.toFixed(2);
+  $('#pay-note').value = '';
+  const payRecFile = $('#pay-receipt-file');
+  if (payRecFile) payRecFile.value = '';
+  $('#pay-fill-inst-btn').textContent = `Bu Taksit (${formatMoney(instRem)})`;
+  $('#pay-fill-all-btn').textContent = `Tüm Kalan Borç (${formatMoney(recRem)})`;
+  $('#pay-fill-all-btn').classList.toggle('hidden', recRem <= instRem + 0.01);
+  $('#pay-modal-info').textContent = `${label || 'Taksit tahsilatı'} • Toplam kalan borç: ${formatMoney(recRem)}`;
+  updatePayPreview();
+  $('#pay-modal').classList.remove('hidden');
+}
+
+function renderEditPkgZones(serviceId, selectedZones) {
+  const isManual = serviceId === MANUAL_OPTION;
+  const svc = state.services.find((s) => s.id === serviceId);
+  const wrap = $('#edit-pkg-zones-wrap');
+  const list = $('#edit-pkg-zones-list');
+  if ((!isManual && (!svc || !svc.supports_zones)) || !state.zones.length) {
+    wrap.classList.add('hidden');
+    list.innerHTML = '';
+    return;
+  }
+  const sel = new Set(selectedZones || []);
+  list.innerHTML = state.zones.map((z) => `
+    <label class="zone-chip">
+      <input type="checkbox" value="${escapeHTML(z.name)}" ${sel.has(z.name) ? 'checked' : ''} />
+      <span>${escapeHTML(z.name)}</span>
+    </label>`).join('');
+  wrap.classList.remove('hidden');
+}
+
+function renderEditPkgSubTypes(serviceId, selectedVal) {
+  toggleManualServiceFields('edit-pkg', serviceId);
+  renderSubTypeSelect($('#edit-pkg-subtype-wrap'), $('#edit-pkg-subtype'), $('#edit-pkg-subtype-custom'), serviceId, selectedVal);
+}
+
+function openEditPackageModal(pkgId) {
+  const pkg = state.packages.find((p) => p.id === pkgId);
+  if (!pkg) return;
+  $('#edit-pkg-id').value = pkg.id;
+  $('#edit-pkg-service').innerHTML = state.services
+    .map((s) => `<option value="${escapeHTML(s.id)}" ${s.id === pkg.service_id ? 'selected' : ''}>${escapeHTML(s.name)}</option>`)
+    .join('')
+    + `<option value="${MANUAL_OPTION}">+ Listede yok — Manuel hizmet yaz...</option>`;
+  $('#edit-pkg-manual-service').value = '';
+  $('#edit-pkg-manual-subtype').value = '';
+  $('#edit-pkg-total').value = Number(pkg.total_sessions || 1);
+  $('#edit-pkg-remaining').value = Number(pkg.remaining_sessions || 0);
+  $('#edit-pkg-price').value = Number(pkg.package_price || 0);
+  renderEditPkgSubTypes(pkg.service_id, pkg.sub_type || '');
+  renderEditPkgZones(pkg.service_id, pkg.zone_names || []);
+  $('#edit-package-modal').classList.remove('hidden');
+}
+
+function buildEditBundleItemHTML(idx, pkg) {
+  const isNew = !pkg;
+  const hasServices = state.services.length > 0;
+  const selectedSvcId = pkg ? pkg.service_id : (hasServices ? state.services[0].id : MANUAL_OPTION);
+  const svcOptions = state.services
+    .map((s) => `<option value="${escapeHTML(s.id)}" ${s.id === selectedSvcId ? 'selected' : ''}>${escapeHTML(s.name)}</option>`)
+    .join('')
+    + `<option value="${MANUAL_OPTION}" ${selectedSvcId === MANUAL_OPTION ? 'selected' : ''}>+ Listede yok — Manuel hizmet yaz...</option>`;
+
+  const totalVal = pkg ? Number(pkg.total_sessions || 1) : 6;
+  const remVal = pkg ? Number(pkg.remaining_sessions || 0) : totalVal;
+  const priceVal = pkg ? Number(pkg.package_price || 0) : 0;
+
+  return `
+    <div class="sale-item-card" data-eb-item data-pkg-id="${escapeHTML(pkg ? pkg.id : '')}">
+      <div class="sale-item-header">
+        <strong class="small" data-eb-item-title>Hizmet #${idx + 1}${isNew ? ' (Yeni)' : ''}</strong>
+        <button type="button" class="btn xs danger-outline" data-eb-remove-item>Kaldır</button>
+      </div>
+      <label>Hizmet
+        <select data-eb-field="service" required>${svcOptions}</select>
+      </label>
+      <div data-eb-manual-wrap class="hidden">
+        <label>Hizmet Adı (Manuel)
+          <input data-eb-field="manual-service" placeholder="Örn: Cilt Bakımı, İpek Kirpik, G5" />
+        </label>
+      </div>
+      <div data-eb-subtypes-wrap class="split-box" style="padding:8px 10px;">
+        <div class="small muted" style="margin-bottom:5px;">Alt Başlıklar / Çeşitler (Opsiyonel)</div>
+        <div data-eb-subtypes-list class="zone-chip-grid"></div>
+        <div class="subtype-inline-add">
+          <input type="text" data-eb-add-subtype-input placeholder="Yeni alt başlık ekle..." />
+          <button type="button" class="btn xs ghost" data-eb-add-subtype-btn>+ Ekle</button>
+        </div>
+      </div>
+      <div data-eb-zones-wrap class="split-box hidden" style="padding:8px 10px;">
+        <div class="small muted" style="margin-bottom:5px;">Bölgeler (opsiyonel)</div>
+        <div data-eb-zones-list class="zone-chip-grid"></div>
+      </div>
+      <div class="grid-3">
+        <label>Toplam Seans
+          <input data-eb-field="total" type="number" min="1" value="${totalVal}" required />
+        </label>
+        <label>Kalan Seans
+          <input data-eb-field="remaining" type="number" min="0" value="${remVal}" required />
+        </label>
+        <label>Ücret (₺)
+          <input data-eb-field="price" type="number" min="0" step="0.01" value="${priceVal}" required />
+        </label>
+      </div>
+    </div>`;
+}
+
+function syncEditBundleRowUI(rowEl, preselectedSubType, preselectedZones) {
+  if (!rowEl) return;
+  const svcVal = rowEl.querySelector('[data-eb-field="service"]').value;
+  const isManual = svcVal === MANUAL_OPTION;
+  const manualWrap = rowEl.querySelector('[data-eb-manual-wrap]');
+  const manualInput = rowEl.querySelector('[data-eb-field="manual-service"]');
+  manualWrap.classList.toggle('hidden', !isManual);
+  manualInput.required = isManual;
+  if (!isManual) manualInput.value = '';
+
+  const svc = state.services.find((s) => s.id === svcVal);
+  const subListEl = rowEl.querySelector('[data-eb-subtypes-list]');
+  const knownSubs = svc && Array.isArray(svc.sub_types) ? svc.sub_types.slice() : [];
+  const preSubs = String(preselectedSubType || '').split(',').map((x) => x.trim()).filter(Boolean);
+  for (const ps of preSubs) {
+    if (!knownSubs.some((k) => k.toLocaleLowerCase('tr-TR') === ps.toLocaleLowerCase('tr-TR'))) {
+      knownSubs.push(ps);
+    }
+  }
+  const preSet = new Set(preSubs.map((x) => x.toLocaleLowerCase('tr-TR')));
+  subListEl.innerHTML = knownSubs.map((st) => `
+    <label class="zone-chip">
+      <input type="checkbox" data-eb-subtype-cb value="${escapeHTML(st)}" ${preSet.has(st.toLocaleLowerCase('tr-TR')) ? 'checked' : ''} />
+      <span>${escapeHTML(st)}</span>
+    </label>`).join('');
+
+  const zonesWrap = rowEl.querySelector('[data-eb-zones-wrap]');
+  const zonesList = rowEl.querySelector('[data-eb-zones-list]');
+  if ((!isManual && (!svc || !svc.supports_zones)) || !state.zones.length) {
+    zonesWrap.classList.add('hidden');
+    zonesList.innerHTML = '';
+  } else {
+    const zSet = new Set(preselectedZones || []);
+    zonesList.innerHTML = state.zones.map((z) => `
+      <label class="zone-chip">
+        <input type="checkbox" value="${escapeHTML(z.name)}" ${zSet.has(z.name) ? 'checked' : ''} />
+        <span>${escapeHTML(z.name)}</span>
+      </label>`).join('');
+    zonesWrap.classList.remove('hidden');
+  }
+}
+
+function refreshEditBundleChrome() {
+  const rows = Array.from(document.querySelectorAll('#edit-bundle-items-list [data-eb-item]'));
+  let total = 0;
+  rows.forEach((row, idx) => {
+    const isNew = !row.dataset.pkgId;
+    const titleEl = row.querySelector('[data-eb-item-title]');
+    if (titleEl) titleEl.textContent = `Hizmet #${idx + 1}${isNew ? ' (Yeni)' : ''}`;
+    const rmBtn = row.querySelector('[data-eb-remove-item]');
+    if (rmBtn) rmBtn.classList.toggle('hidden', rows.length <= 1);
+    total += Math.max(0, Number(row.querySelector('[data-eb-field="price"]')?.value || 0));
+  });
+  $('#edit-bundle-total-display').textContent = formatMoney(Math.round(total * 100) / 100);
+}
+
+function addEditBundleRow(pkg) {
+  const container = $('#edit-bundle-items-list');
+  const idx = container.querySelectorAll('[data-eb-item]').length;
+  const temp = document.createElement('div');
+  temp.innerHTML = buildEditBundleItemHTML(idx, pkg).trim();
+  const rowEl = temp.firstElementChild;
+  container.appendChild(rowEl);
+  syncEditBundleRowUI(rowEl, pkg ? pkg.sub_type : '', pkg ? pkg.zone_names : []);
+  refreshEditBundleChrome();
+  return rowEl;
+}
+
+function openEditBundleModal(bundleId) {
+  const pkgs = state.packages.filter(
+    (p) => p.bundle_id === bundleId && p.status !== 'cancelled_settled' && p.status !== 'transferred'
+  );
+  if (!pkgs.length) return;
+  $('#edit-bundle-id').value = bundleId;
+  $('#edit-bundle-items-list').innerHTML = '';
+  pkgs.forEach((p) => addEditBundleRow(p));
+  refreshEditBundleChrome();
+  $('#edit-bundle-modal').classList.remove('hidden');
+}
+
+function openEditSessionModal(eventId) {
+  const s = state.customerSessions.find((x) => x.id === eventId);
+  if (!s) return;
+  const d = new Date(s.performed_at);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  $('#edit-sess-id').value = s.id;
+  $('#edit-sess-info').textContent = `${s.service_name} — ${s.session_no}. Seans / ${s.total_sessions}`;
+  $('#edit-sess-date').value = `${y}-${m}-${day}`;
+  $('#edit-sess-note').value = s.note || '';
+  $('#edit-session-modal').classList.remove('hidden');
+}
+
+function openEditInstallmentModal(instId, dueDate, amount, label) {
+  $('#edit-inst-id').value = instId;
+  $('#edit-inst-info').textContent = label || 'Taksit düzenle';
+  $('#edit-inst-due').value = dueDate || todayISO();
+  $('#edit-inst-amount').value = Number(amount || 0).toFixed(2);
+  $('#edit-installment-modal').classList.remove('hidden');
+}
+
+function openEditCustomerModal() {
+  const c = state.customers.find((x) => x.id === state.selectedCustomerId);
+  if (!c) return;
+  $('#edit-cust-name').value = c.full_name || '';
+  $('#edit-cust-phone').value = c.phone || '';
+  $('#edit-cust-address').value = c.address || '';
+  $('#edit-cust-skin').value = c.skin_type_notes || '';
+  $('#edit-cust-hair').value = c.hair_type || '';
+  $('#edit-cust-concern').value = c.skin_concern || '';
+  $('#edit-customer-modal').classList.remove('hidden');
+}

@@ -354,21 +354,52 @@ func CalculatePackageSettlement(
 // Request & Response DTOs
 // ============================================================================
 
-// PackageSaleInput creates a package + receivable + installment schedule + optional initial payment.
+// PackageSaleItemInput represents one service line inside a single- or multi-service package sale.
+type PackageSaleItemInput struct {
+	ServiceID     uuid.UUID `json:"service_id"`
+	SubType       string    `json:"sub_type,omitempty"`
+	TotalSessions int       `json:"total_sessions"`
+	PackagePrice  float64   `json:"package_price"`
+	ZoneNames     []string  `json:"zone_names,omitempty"`
+}
+
+// PackageSaleInput creates one or more packages + a single unified receivable + installment schedule + optional initial payment.
 type PackageSaleInput struct {
-	CustomerID       uuid.UUID           `json:"customer_id"`
-	ServiceID        uuid.UUID           `json:"service_id"`
-	TotalSessions    int                 `json:"total_sessions"`
-	PackagePrice     float64             `json:"package_price"`
-	ZoneNames        []string            `json:"zone_names,omitempty"`
-	DownPayment      float64             `json:"down_payment"`
-	InstallmentCount int                 `json:"installment_count"`
-	FirstDueDate     string              `json:"first_due_date,omitempty"` // YYYY-MM-DD
-	IntervalDays     int                 `json:"interval_days,omitempty"`
-	InitialSplits    []PaymentSplitInput `json:"initial_splits,omitempty"`
-	Note             string              `json:"note,omitempty"`
-	ReceiptName      string              `json:"receipt_name,omitempty"`
-	ReceiptData      string              `json:"receipt_data,omitempty"`
+	CustomerID       uuid.UUID              `json:"customer_id"`
+	ServiceID        uuid.UUID              `json:"service_id,omitempty"`
+	SubType          string                 `json:"sub_type,omitempty"`
+	TotalSessions    int                    `json:"total_sessions,omitempty"`
+	PackagePrice     float64                `json:"package_price,omitempty"`
+	ZoneNames        []string               `json:"zone_names,omitempty"`
+	Items            []PackageSaleItemInput `json:"items,omitempty"`
+	DownPayment      float64                `json:"down_payment"`
+	InstallmentCount int                    `json:"installment_count"`
+	FirstDueDate     string                 `json:"first_due_date,omitempty"` // YYYY-MM-DD
+	IntervalDays     int                    `json:"interval_days,omitempty"`
+	InitialSplits    []PaymentSplitInput    `json:"initial_splits,omitempty"`
+	Note             string                 `json:"note,omitempty"`
+	ReceiptName      string                 `json:"receipt_name,omitempty"`
+	ReceiptData      string                 `json:"receipt_data,omitempty"`
+}
+
+// NormalizedItems returns the list of service items in this package sale,
+// falling back to the legacy single-service fields when Items is empty.
+func (in PackageSaleInput) NormalizedItems() []PackageSaleItemInput {
+	if len(in.Items) > 0 {
+		return in.Items
+	}
+	if in.ServiceID == uuid.Nil && in.TotalSessions == 0 {
+		return nil
+	}
+	return []PackageSaleItemInput{
+		{
+			ServiceID:     in.ServiceID,
+			SubType:       in.SubType,
+			TotalSessions: in.TotalSessions,
+			PackagePrice:  in.PackagePrice,
+			ZoneNames:     in.ZoneNames,
+		},
+	}
 }
 
 // ReceivableInput creates a standalone customer debt (e.g., single-session or product).
@@ -426,6 +457,8 @@ type ReceivableDTO struct {
 	CustomerID       uuid.UUID     `json:"customer_id"`
 	CustomerName     string        `json:"customer_name"`
 	PackageID        *uuid.UUID    `json:"package_id,omitempty"`
+	BundleID         *uuid.UUID    `json:"bundle_id,omitempty"`
+	PackageIDs       []uuid.UUID   `json:"package_ids,omitempty"`
 	AppointmentID    *uuid.UUID    `json:"appointment_id,omitempty"`
 	Description      string        `json:"description"`
 	TotalAmount      float64       `json:"total_amount"`

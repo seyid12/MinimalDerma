@@ -487,6 +487,129 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
   background: var(--surface-subtle);
 }
 
+/* Multi-Service Bundle Modal & Cards */
+.sale-items-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sale-item-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sale-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sale-total-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.bundle-card {
+  border-color: var(--primary);
+}
+.bundle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.bundle-item-row {
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.bundle-item-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.subtype-inline-add {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+.subtype-inline-add input {
+  flex: 1;
+  padding: 6px 9px;
+  font-size: 0.82rem;
+}
+.subtype-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.subtype-breakdown-head,
+.subtype-breakdown-row {
+  display: grid;
+  grid-template-columns: 1fr 92px 124px;
+  gap: 8px;
+  align-items: center;
+}
+.subtype-breakdown-row input {
+  padding: 6px 8px;
+  font-size: 0.84rem;
+}
+
+/* Bulk select checkboxes */
+.bulk-cb-cell {
+  width: 34px;
+  text-align: center;
+  padding-left: 10px !important;
+  padding-right: 4px !important;
+}
+.bulk-cb {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--primary);
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.row-check-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.row-check-wrap .bulk-cb {
+  margin-top: 3px;
+}
+
+/* Minimalist Server-Side Pagination Bar */
+.pager-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.pager-bar .pill-row {
+  gap: 6px;
+}
+
 /* Banners (Shared with /admin) */
 .settle-banner {
   padding: 11px 14px;
@@ -671,8 +794,30 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
   gap: 6px;
   border: 1px solid #94a3b8;
   padding: 6px 8px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   font-size: 9.5px;
+}
+.doc-purchased-box {
+  border: 1px solid #94a3b8;
+  background: #f8fafc;
+  padding: 5px 8px;
+  margin-bottom: 7px;
+  font-size: 9.5px;
+  line-height: 1.38;
+}
+.doc-purchased-box-title {
+  font-weight: 700;
+  font-size: 9.2px;
+  letter-spacing: 0.02em;
+  color: #0f172a;
+  margin-bottom: 3px;
+}
+.doc-purchased-list {
+  margin: 0;
+  padding-left: 14px;
+}
+.doc-purchased-list li {
+  margin-bottom: 1px;
 }
 .doc-svc-item {
   display: flex;
@@ -839,6 +984,219 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .report-sec-title { margin: 14px 0 6px; font-size: 0.92rem; }
 .slip-footer { margin-top: 16px; padding-top: 10px; border-top: 1px solid #e5e7eb; font-size: 0.78rem; color: #64748b; text-align: center; }
 
+/* 3-Up A4 Tahsilat Makbuzu (Paper-Saving Vertical Stack) */
+.makbuz-a4-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  color: #111827;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.makbuz-card {
+  border: 1.2px solid #1e293b;
+  padding: 7px 10px;
+  background: #ffffff;
+  color: #111827;
+  box-sizing: border-box;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+.makbuz-cut-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 5px 0;
+  color: #64748b;
+  font-size: 9px;
+}
+.makbuz-cut-line::before,
+.makbuz-cut-line::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed #94a3b8;
+}
+.makbuz-top {
+  display: grid;
+  grid-template-columns: 56% 44%;
+  gap: 8px;
+  align-items: start;
+  margin-bottom: 5px;
+}
+.makbuz-brand-name {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: #451a1a;
+}
+.makbuz-brand-sub {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #334155;
+  margin-top: 2px;
+}
+.makbuz-right-head {
+  text-align: center;
+  font-size: 8.5px;
+  line-height: 1.28;
+  color: #1e293b;
+}
+.makbuz-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #0f172a;
+  margin-bottom: 1px;
+}
+.makbuz-tax-line {
+  margin-top: 3px;
+  text-align: left;
+  font-size: 8.2px;
+  font-weight: 600;
+  border-bottom: 1px dotted #475569;
+  padding-bottom: 1px;
+}
+.makbuz-info-row {
+  display: grid;
+  grid-template-columns: 64% 1fr;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+.makbuz-sayin-box {
+  border: 1px solid #1e293b;
+  padding: 4px 7px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 9px;
+}
+.makbuz-dot-line {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  border-bottom: 1px dotted #475569;
+  min-height: 14px;
+  padding-bottom: 1px;
+}
+.makbuz-meta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.makbuz-sira-box {
+  border: 1px solid #1e293b;
+  padding: 4px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9px;
+  font-weight: 600;
+}
+.makbuz-sira-no {
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 14px;
+  font-weight: 800;
+  color: #b91c1c;
+  letter-spacing: 0.08em;
+}
+.makbuz-date-box {
+  border: 1px solid #1e293b;
+  padding: 3px 7px;
+  font-size: 9px;
+  font-weight: 600;
+}
+.makbuz-services-box {
+  border: 1px solid #1e293b;
+  background: #f8fafc;
+  padding: 3px 6px;
+  margin-bottom: 4px;
+  font-size: 7.7px;
+  line-height: 1.28;
+  color: #0f172a;
+}
+.makbuz-services-box strong {
+  font-size: 7.5px;
+  letter-spacing: 0.02em;
+  margin-right: 4px;
+}
+.makbuz-svc-total {
+  font-weight: 700;
+  white-space: nowrap;
+  margin-left: 4px;
+}
+.makbuz-cols-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.95fr 1.05fr 0.9fr 0.95fr 1fr;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+.makbuz-col-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 8px;
+}
+.makbuz-col-table th {
+  border: 1px solid #1e293b;
+  background: #f1f5f9;
+  padding: 2px 3px;
+  text-align: center;
+  font-size: 7.8px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.makbuz-col-table td {
+  border: 1px solid #334155;
+  height: 15px;
+  padding: 1px 4px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.makbuz-col-table td.amt {
+  text-align: right;
+  font-weight: 600;
+}
+.makbuz-bottom-row {
+  display: grid;
+  grid-template-columns: 64% 1fr;
+  gap: 5px;
+  align-items: stretch;
+}
+.makbuz-words-box {
+  border: 1px solid #1e293b;
+  padding: 4px 7px;
+  font-size: 8.5px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+.makbuz-totals-grid {
+  display: grid;
+  grid-template-columns: 44% 1fr;
+  gap: 4px;
+}
+.makbuz-tot-label,
+.makbuz-tot-val {
+  border: 1px solid #1e293b;
+  padding: 3px 6px;
+  font-size: 8.8px;
+  display: flex;
+  align-items: center;
+}
+.makbuz-tot-label {
+  justify-content: center;
+  font-weight: 700;
+  background: #f8fafc;
+}
+.makbuz-tot-val {
+  justify-content: flex-end;
+  font-weight: 700;
+}
+
 @media (max-width: 780px) {
   .two-col, .grid-2, .grid-3, .report-kpi-row, .doc-brochure { grid-template-columns: 1fr; }
   .yn-row { flex-direction: column; align-items: flex-start; }
@@ -852,11 +1210,27 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
     position: fixed;
     inset: 0;
     border: 0;
-    padding: 8px 12px;
+    padding: 4px 8px;
     background: #fff;
   }
+  .makbuz-card {
+    height: 85mm;
+    max-height: 85mm;
+    overflow: hidden;
+    padding: 4px 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .makbuz-cut-line {
+    margin: 2mm 0;
+    font-size: 8px;
+  }
+  .makbuz-col-table td {
+    height: 12px;
+  }
   .no-print { display: none !important; }
-  .doc-sec-bar, .doc-gray-banner, .doc-grid-table th {
+  .doc-sec-bar, .doc-gray-banner, .doc-grid-table th, .makbuz-col-table th, .makbuz-tot-label, .makbuz-services-box {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

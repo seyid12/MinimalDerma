@@ -174,7 +174,9 @@ func (h *Handler) GetCustomerReport(w http.ResponseWriter, r *http.Request) {
 
 		// 2. Packages
 		pkgRows, err := tx.Query(r.Context(), `
-			SELECT p.id, s.name, p.zone_names, p.total_sessions, p.remaining_sessions,
+			SELECT p.id,
+			       CASE WHEN p.sub_type <> '' THEN s.name || ' — ' || p.sub_type ELSE s.name END,
+			       p.zone_names, p.total_sessions, p.remaining_sessions,
 			       p.package_price::float8, p.status, p.freeze_reason,
 			       to_char(p.frozen_until, 'DD.MM.YYYY'), p.created_at
 			FROM packages p

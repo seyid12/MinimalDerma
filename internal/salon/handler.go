@@ -2,6 +2,7 @@ package salon
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/mail"
@@ -197,11 +198,17 @@ type customerDTO struct {
 	SkinConcern       string    `json:"skin_concern,omitempty"`
 	WhatsAppOptIn     bool      `json:"whatsapp_opt_in"`
 	EmailOptIn        bool      `json:"email_opt_in"`
-	TotalSessions     int       `json:"total_sessions"`
-	RemainingSessions int       `json:"remaining_sessions"`
-	CompletedSessions int       `json:"completed_sessions"`
-	RemainingBalance  float64   `json:"remaining_balance"`
-	NoShowCount       int       `json:"no_show_count"`
+	TotalSessions        int       `json:"total_sessions"`
+	RemainingSessions    int       `json:"remaining_sessions"`
+	CompletedSessions    int       `json:"completed_sessions"`
+	RemainingBalance     float64   `json:"remaining_balance"`
+	OverdueCount         int       `json:"overdue_count"`
+	DueTodayCount        int       `json:"due_today_count"`
+	OverdueAmount        float64   `json:"overdue_amount"`
+	MaxOverdueDays       int       `json:"max_overdue_days"`
+	IsArchived           bool      `json:"is_archived"`
+	ArchivedPackageCount int       `json:"archived_package_count"`
+	NoShowCount          int       `json:"no_show_count"`
 	IsBlacklisted     bool      `json:"is_blacklisted"`
 	BlacklistReason   string    `json:"blacklist_reason,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
@@ -303,7 +310,8 @@ func (h *Handler) CreateCustomer(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, c)
 }
 
-// ListCustomers returns customers scoped strictly to the authenticated tenant.
+// ListCustomers returns customers scoped strictly to the authenticated tenant
+// with optional search, filter (active | archived | overdue | all), and pagination.
 func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())
 	if !ok {
@@ -312,80 +320,131 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	filter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("filter")))
+	if filter == "" {
+		filter = "all"
+	}
+	limit, offset := parsePagination(r, 50, 5000)
+
 	items := make([]customerDTO, 0)
+	var total int
 
 	err := h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
-		var (
-			rows pgx.Rows
-			err  error
-		)
-		if query != "" {
-			pattern := "%" + query + "%"
-			searchFilter := `(c.full_name ILIKE $2 OR c.phone ILIKE $2 OR COALESCE(c.email, '') ILIKE $2)`
-			if claims.Role == auth.RoleSpecialist {
-				// Prevent search-oracle extraction of masked phone/email fields.
-				searchFilter = `c.full_name ILIKE $2`
-			}
-			rows, err = tx.Query(r.Context(), `
-				SELECT c.id, c.tenant_id, c.full_name, c.phone, c.wa_id, c.email, c.skin_type_notes,
-				       c.tc_kimlik_no, to_char(c.birth_date, 'YYYY-MM-DD'), c.address, c.occupation, c.hair_type, c.skin_concern,
-				       c.whatsapp_opt_in, c.email_opt_in, c.no_show_count, c.is_blacklisted, c.blacklist_reason, c.created_at,
-				       COALESCE(p.total_sessions, 0)::int,
-				       COALESCE(p.remaining_sessions, 0)::int,
-				       COALESCE(p.completed_sessions, 0)::int,
-				       COALESCE(r.remaining_balance, 0)::float8
-				FROM customers c
-				LEFT JOIN (
-					SELECT customer_id,
-					       SUM(total_sessions) AS total_sessions,
-					       SUM(remaining_sessions) AS remaining_sessions,
-					       SUM(total_sessions - remaining_sessions) AS completed_sessions
-					FROM packages
-					WHERE tenant_id = $1 AND status NOT IN ('cancelled_settled', 'transferred')
-					GROUP BY customer_id
-				) p ON p.customer_id = c.id
-				LEFT JOIN (
-					SELECT customer_id,
-					       SUM(GREATEST(total_amount - (paid_amount - refunded_amount), 0)) AS remaining_balance
-					FROM receivables
-					WHERE tenant_id = $1 AND status IN ('open', 'partial')
-					GROUP BY customer_id
-				) r ON r.customer_id = c.id
-				WHERE c.tenant_id = $1 AND `+searchFilter+`
-				ORDER BY c.created_at DESC
-				LIMIT 100
-			`, claims.TenantID, pattern)
-		} else {
-			rows, err = tx.Query(r.Context(), `
-				SELECT c.id, c.tenant_id, c.full_name, c.phone, c.wa_id, c.email, c.skin_type_notes,
-				       c.tc_kimlik_no, to_char(c.birth_date, 'YYYY-MM-DD'), c.address, c.occupation, c.hair_type, c.skin_concern,
-				       c.whatsapp_opt_in, c.email_opt_in, c.no_show_count, c.is_blacklisted, c.blacklist_reason, c.created_at,
-				       COALESCE(p.total_sessions, 0)::int,
-				       COALESCE(p.remaining_sessions, 0)::int,
-				       COALESCE(p.completed_sessions, 0)::int,
-				       COALESCE(r.remaining_balance, 0)::float8
-				FROM customers c
-				LEFT JOIN (
-					SELECT customer_id,
-					       SUM(total_sessions) AS total_sessions,
-					       SUM(remaining_sessions) AS remaining_sessions,
-					       SUM(total_sessions - remaining_sessions) AS completed_sessions
-					FROM packages
-					WHERE tenant_id = $1 AND status NOT IN ('cancelled_settled', 'transferred')
-					GROUP BY customer_id
-				) p ON p.customer_id = c.id
-				LEFT JOIN (
-					SELECT customer_id,
-					       SUM(GREATEST(total_amount - (paid_amount - refunded_amount), 0)) AS remaining_balance
-					FROM receivables
-					WHERE tenant_id = $1 AND status IN ('open', 'partial')
-					GROUP BY customer_id
-				) r ON r.customer_id = c.id
-				WHERE c.tenant_id = $1
-				ORDER BY c.created_at DESC
-				LIMIT 100
-			`, claims.TenantID)
+		var tzName string
+		_ = tx.QueryRow(r.Context(), `SELECT COALESCE(timezone, 'Europe/Istanbul') FROM tenants WHERE id = $1`, claims.TenantID).Scan(&tzName)
+		loc, lErr := time.LoadLocation(tzName)
+		if lErr != nil {
+			loc = time.FixedZone("TRT", 3*3600)
 		}
+		todayStr := time.Now().In(loc).Format("2006-01-02")
+
+		cte := `
+			WITH pkg_stats AS (
+				SELECT customer_id,
+				       COUNT(*)::int AS pkg_count,
+				       SUM(total_sessions)::int AS total_sessions,
+				       SUM(remaining_sessions)::int AS remaining_sessions,
+				       SUM(GREATEST(total_sessions - remaining_sessions, 0))::int AS completed_sessions
+				FROM packages
+				WHERE tenant_id = $1 AND status NOT IN ('cancelled_settled', 'transferred')
+				GROUP BY customer_id
+			),
+			rec_stats AS (
+				SELECT customer_id,
+				       SUM(GREATEST(total_amount - (paid_amount - refunded_amount), 0))::float8 AS remaining_balance
+				FROM receivables
+				WHERE tenant_id = $1 AND status IN ('open', 'partial')
+				GROUP BY customer_id
+			),
+			inst_stats AS (
+				SELECT r.customer_id,
+				       COUNT(*) FILTER (WHERE i.due_date < $2::date)::int AS overdue_count,
+				       COUNT(*) FILTER (WHERE i.due_date = $2::date)::int AS due_today_count,
+				       COALESCE(SUM(GREATEST(i.amount - i.paid_amount, 0)) FILTER (WHERE i.due_date <= $2::date), 0)::float8 AS overdue_amount,
+				       COALESCE(MAX(($2::date - i.due_date)) FILTER (WHERE i.due_date < $2::date), 0)::int AS max_overdue_days,
+				       COUNT(*)::int AS open_inst_count
+				FROM installments i
+				JOIN receivables r ON r.id = i.receivable_id
+				WHERE i.tenant_id = $1 AND r.tenant_id = $1
+				  AND r.status <> 'cancelled'
+				  AND i.status NOT IN ('paid', 'cancelled')
+				  AND GREATEST(i.amount - i.paid_amount, 0) > 0.001
+				GROUP BY r.customer_id
+			),
+			enriched AS (
+				SELECT c.id, c.tenant_id, c.full_name, c.phone, c.wa_id, c.email, c.skin_type_notes,
+				       c.tc_kimlik_no, to_char(c.birth_date, 'YYYY-MM-DD') AS birth_date, c.address, c.occupation, c.hair_type, c.skin_concern,
+				       c.whatsapp_opt_in, c.email_opt_in, c.no_show_count, c.is_blacklisted, c.blacklist_reason, c.created_at,
+				       COALESCE(p.pkg_count, 0)::int AS pkg_count,
+				       COALESCE(p.total_sessions, 0)::int AS total_sessions,
+				       COALESCE(p.remaining_sessions, 0)::int AS remaining_sessions,
+				       COALESCE(p.completed_sessions, 0)::int AS completed_sessions,
+				       COALESCE(r.remaining_balance, 0)::float8 AS remaining_balance,
+				       COALESCE(ins.overdue_count, 0)::int AS overdue_count,
+				       COALESCE(ins.due_today_count, 0)::int AS due_today_count,
+				       COALESCE(ins.overdue_amount, 0)::float8 AS overdue_amount,
+				       COALESCE(ins.max_overdue_days, 0)::int AS max_overdue_days,
+				       (COALESCE(p.pkg_count, 0) > 0
+				        AND COALESCE(p.remaining_sessions, 0) = 0
+				        AND COALESCE(r.remaining_balance, 0) <= 0.001
+				        AND COALESCE(ins.open_inst_count, 0) = 0) AS is_archived
+				FROM customers c
+				LEFT JOIN pkg_stats p ON p.customer_id = c.id
+				LEFT JOIN rec_stats r ON r.customer_id = c.id
+				LEFT JOIN inst_stats ins ON ins.customer_id = c.id
+				WHERE c.tenant_id = $1
+			)
+		`
+
+		conds := []string{"1=1"}
+		args := []any{claims.TenantID, todayStr}
+
+		if query != "" {
+			args = append(args, "%"+query+"%")
+			pIdx := len(args)
+			if claims.Role == auth.RoleSpecialist {
+				conds = append(conds, fmt.Sprintf("full_name ILIKE $%d", pIdx))
+			} else {
+				conds = append(conds, fmt.Sprintf("(full_name ILIKE $%d OR phone ILIKE $%d OR COALESCE(email, '') ILIKE $%d)", pIdx, pIdx, pIdx))
+			}
+		}
+
+		switch filter {
+		case "active":
+			conds = append(conds, "NOT is_archived")
+		case "archived":
+			conds = append(conds, "is_archived")
+		case "overdue":
+			conds = append(conds, "NOT is_archived AND (overdue_count > 0 OR due_today_count > 0)")
+		}
+
+		whereClause := strings.Join(conds, " AND ")
+		if err := tx.QueryRow(r.Context(), cte+`SELECT COUNT(*)::int FROM enriched WHERE `+whereClause, args...).Scan(&total); err != nil {
+			return err
+		}
+
+		argsWithPage := append(append([]any{}, args...), limit, offset)
+		limIdx := len(argsWithPage) - 1
+		offIdx := len(argsWithPage)
+
+		orderBy := "CASE WHEN overdue_count > 0 THEN 0 WHEN due_today_count > 0 THEN 1 ELSE 2 END ASC, created_at DESC"
+		if filter == "archived" {
+			orderBy = "created_at DESC"
+		}
+
+		selectSQL := fmt.Sprintf(`%s
+			SELECT id, tenant_id, full_name, phone, wa_id, email, skin_type_notes,
+			       tc_kimlik_no, birth_date, address, occupation, hair_type, skin_concern,
+			       whatsapp_opt_in, email_opt_in, no_show_count, is_blacklisted, blacklist_reason, created_at,
+			       total_sessions, remaining_sessions, completed_sessions, remaining_balance,
+			       overdue_count, due_today_count, overdue_amount, max_overdue_days, is_archived, pkg_count
+			FROM enriched
+			WHERE %s
+			ORDER BY %s
+			LIMIT $%d OFFSET $%d
+		`, cte, whereClause, orderBy, limIdx, offIdx)
+
+		rows, err := tx.Query(r.Context(), selectSQL, argsWithPage...)
 		if err != nil {
 			return err
 		}
@@ -393,6 +452,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 
 		for rows.Next() {
 			var c customerDTO
+			var pkgCount int
 			if err := rows.Scan(
 				&c.ID, &c.TenantID, &c.FullName, &c.Phone, &c.WAID,
 				&c.Email, &c.SkinTypeNotes,
@@ -400,11 +460,19 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 				&c.WhatsAppOptIn, &c.EmailOptIn,
 				&c.NoShowCount, &c.IsBlacklisted, &c.BlacklistReason, &c.CreatedAt,
 				&c.TotalSessions, &c.RemainingSessions, &c.CompletedSessions, &c.RemainingBalance,
+				&c.OverdueCount, &c.DueTodayCount, &c.OverdueAmount, &c.MaxOverdueDays, &c.IsArchived, &pkgCount,
 			); err != nil {
 				return err
 			}
+			if c.IsArchived {
+				c.ArchivedPackageCount = pkgCount
+			}
 			if claims.Role == auth.RoleSpecialist {
 				maskCustomerForSpecialist(&c)
+				c.OverdueCount = 0
+				c.DueTodayCount = 0
+				c.OverdueAmount = 0
+				c.MaxOverdueDays = 0
 			}
 			items = append(items, c)
 		}
@@ -416,7 +484,13 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"items":    items,
+		"total":    total,
+		"limit":    limit,
+		"offset":   offset,
+		"has_more": offset+len(items) < total,
+	})
 }
 
 // GetCustomer fetches a single customer by ID within the authenticated tenant.
@@ -655,6 +729,7 @@ func maskPhone(phone string) string {
 type createServiceRequest struct {
 	Name                    string      `json:"name"`
 	Category                string      `json:"category,omitempty"`
+	SubTypes                []string    `json:"sub_types,omitempty"`
 	SupportsZones           *bool       `json:"supports_zones,omitempty"`
 	PricingMode             string      `json:"pricing_mode,omitempty"` // fixed | per_minute
 	DurationMin             int         `json:"duration_min"`
@@ -667,11 +742,20 @@ type createServiceRequest struct {
 	AllowedResourceIDs      []uuid.UUID `json:"allowed_resource_ids,omitempty"`
 }
 
+type updateServiceRequest struct {
+	Name          *string  `json:"name,omitempty"`
+	Category      *string  `json:"category,omitempty"`
+	SupportsZones *bool    `json:"supports_zones,omitempty"`
+	SubTypes      []string `json:"sub_types,omitempty"`
+	HasSubTypes   bool     `json:"has_sub_types,omitempty"`
+}
+
 type serviceDTO struct {
 	ID                      uuid.UUID   `json:"id"`
 	TenantID                uuid.UUID   `json:"tenant_id"`
 	Name                    string      `json:"name"`
 	Category                string      `json:"category"`
+	SubTypes                []string    `json:"sub_types"`
 	SupportsZones           bool        `json:"supports_zones"`
 	PricingMode             string      `json:"pricing_mode"`
 	DurationMin             int         `json:"duration_min"`
@@ -735,27 +819,30 @@ func (h *Handler) CreateService(w http.ResponseWriter, r *http.Request) {
 
 	var s serviceDTO
 	s.AllowedResourceIDs = make([]uuid.UUID, 0)
+	subTypesJSON := marshalZoneNames(req.SubTypes)
 	err := h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
+		var rawSubTypes []byte
 		if err := tx.QueryRow(r.Context(), `
 			INSERT INTO services (
-				tenant_id, name, category, supports_zones, pricing_mode,
+				tenant_id, name, category, sub_types, supports_zones, pricing_mode,
 				duration_min, buffer_min, price,
 				control_session_enabled, control_min_days, control_max_days, recommended_interval_days
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-			RETURNING id, tenant_id, name, category, supports_zones, pricing_mode,
+			VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			RETURNING id, tenant_id, name, category, sub_types, supports_zones, pricing_mode,
 			          duration_min, buffer_min, price::float8,
 			          control_session_enabled, control_min_days, control_max_days, recommended_interval_days
-		`, claims.TenantID, req.Name, req.Category, supportsZones, req.PricingMode,
+		`, claims.TenantID, req.Name, req.Category, subTypesJSON, supportsZones, req.PricingMode,
 			req.DurationMin, req.BufferMin, req.Price,
 			req.ControlSessionEnabled, minDays, maxDays, req.RecommendedIntervalDays,
 		).Scan(
-			&s.ID, &s.TenantID, &s.Name, &s.Category, &s.SupportsZones, &s.PricingMode,
+			&s.ID, &s.TenantID, &s.Name, &s.Category, &rawSubTypes, &s.SupportsZones, &s.PricingMode,
 			&s.DurationMin, &s.BufferMin, &s.Price,
 			&s.ControlSessionEnabled, &s.ControlMinDays, &s.ControlMaxDays, &s.RecommendedIntervalDays,
 		); err != nil {
 			return err
 		}
+		s.SubTypes = unmarshalZoneNames(rawSubTypes)
 		if len(req.AllowedResourceIDs) > 0 {
 			for _, rid := range dedupUUIDs(req.AllowedResourceIDs) {
 				if _, err := tx.Exec(r.Context(), `
@@ -784,6 +871,93 @@ func (h *Handler) CreateService(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, s)
 }
 
+// UpdateService handles PATCH /api/v1/services/{id} to update a service's name, category, or sub_types.
+func (h *Handler) UpdateService(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+	svcID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "invalid service id")
+		return
+	}
+	var req updateServiceRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+
+	var s serviceDTO
+	s.AllowedResourceIDs = make([]uuid.UUID, 0)
+	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
+		var rawSub []byte
+		if err := tx.QueryRow(r.Context(), `
+			SELECT id, tenant_id, name, category, sub_types, supports_zones, pricing_mode,
+			       duration_min, buffer_min, price::float8,
+			       control_session_enabled, control_min_days, control_max_days, recommended_interval_days
+			FROM services
+			WHERE id = $1 AND tenant_id = $2
+			FOR UPDATE
+		`, svcID, claims.TenantID).Scan(
+			&s.ID, &s.TenantID, &s.Name, &s.Category, &rawSub, &s.SupportsZones, &s.PricingMode,
+			&s.DurationMin, &s.BufferMin, &s.Price,
+			&s.ControlSessionEnabled, &s.ControlMinDays, &s.ControlMaxDays, &s.RecommendedIntervalDays,
+		); err != nil {
+			return err
+		}
+		s.SubTypes = unmarshalZoneNames(rawSub)
+
+		if req.Name != nil {
+			v := strings.TrimSpace(*req.Name)
+			if v == "" {
+				return errors.New("validation:hizmet adı boş olamaz")
+			}
+			s.Name = v
+		}
+		if req.Category != nil {
+			v := strings.ToLower(strings.TrimSpace(*req.Category))
+			if !ValidServiceCategories[v] {
+				return errors.New("validation:geçersiz kategori")
+			}
+			s.Category = v
+		}
+		if req.SupportsZones != nil {
+			s.SupportsZones = *req.SupportsZones
+		}
+		if req.HasSubTypes || req.SubTypes != nil {
+			s.SubTypes = normalizeZoneNames(req.SubTypes)
+		}
+
+		subJSON := marshalZoneNames(s.SubTypes)
+		_, err := tx.Exec(r.Context(), `
+			UPDATE services
+			SET name = $1, category = $2, supports_zones = $3, sub_types = $4::jsonb
+			WHERE id = $5 AND tenant_id = $6
+		`, s.Name, s.Category, s.SupportsZones, subJSON, svcID, claims.TenantID)
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpx.WriteError(w, http.StatusNotFound, "not_found", "hizmet bulunamadı")
+			return
+		}
+		if strings.HasPrefix(err.Error(), "validation:") {
+			httpx.WriteError(w, http.StatusBadRequest, "validation_error", strings.TrimPrefix(err.Error(), "validation:"))
+			return
+		}
+		if database.IsPgErrorCode(err, "23505") {
+			httpx.WriteError(w, http.StatusConflict, "already_exists", "bu isimde bir hizmet zaten kayıtlı")
+			return
+		}
+		h.logger.Error("update service failed", "tenant_id", claims.TenantID, "service_id", svcID, "error", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "hizmet güncellenemedi")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, s)
+}
+
 // ListServices lists all services for the authenticated tenant.
 func (h *Handler) ListServices(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())
@@ -795,7 +969,7 @@ func (h *Handler) ListServices(w http.ResponseWriter, r *http.Request) {
 	items := make([]serviceDTO, 0)
 	err := h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `
-			SELECT id, tenant_id, name, category, supports_zones, pricing_mode,
+			SELECT id, tenant_id, name, category, sub_types, supports_zones, pricing_mode,
 			       duration_min, buffer_min, price::float8,
 			       control_session_enabled, control_min_days, control_max_days, recommended_interval_days
 			FROM services
@@ -808,13 +982,15 @@ func (h *Handler) ListServices(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		for rows.Next() {
 			var s serviceDTO
+			var rawSub []byte
 			if err := rows.Scan(
-				&s.ID, &s.TenantID, &s.Name, &s.Category, &s.SupportsZones, &s.PricingMode,
+				&s.ID, &s.TenantID, &s.Name, &s.Category, &rawSub, &s.SupportsZones, &s.PricingMode,
 				&s.DurationMin, &s.BufferMin, &s.Price,
 				&s.ControlSessionEnabled, &s.ControlMinDays, &s.ControlMaxDays, &s.RecommendedIntervalDays,
 			); err != nil {
 				return err
 			}
+			s.SubTypes = unmarshalZoneNames(rawSub)
 			s.AllowedResourceIDs = make([]uuid.UUID, 0)
 			items = append(items, s)
 		}
@@ -1067,11 +1243,13 @@ func (h *Handler) ListResources(w http.ResponseWriter, r *http.Request) {
 // ============================================================================
 
 type createPackageRequest struct {
-	CustomerID    uuid.UUID `json:"customer_id"`
-	ServiceID     uuid.UUID `json:"service_id"`
-	TotalSessions int       `json:"total_sessions"`
-	PackagePrice  *float64  `json:"package_price,omitempty"`
-	ZoneNames     []string  `json:"zone_names,omitempty"`
+	CustomerID    uuid.UUID  `json:"customer_id"`
+	ServiceID     uuid.UUID  `json:"service_id"`
+	SubType       string     `json:"sub_type,omitempty"`
+	BundleID      *uuid.UUID `json:"bundle_id,omitempty"`
+	TotalSessions int        `json:"total_sessions"`
+	PackagePrice  *float64   `json:"package_price,omitempty"`
+	ZoneNames     []string   `json:"zone_names,omitempty"`
 }
 
 type packageDTO struct {
@@ -1079,6 +1257,8 @@ type packageDTO struct {
 	TenantID                 uuid.UUID  `json:"tenant_id"`
 	CustomerID               uuid.UUID  `json:"customer_id"`
 	ServiceID                uuid.UUID  `json:"service_id"`
+	SubType                  string     `json:"sub_type,omitempty"`
+	BundleID                 *uuid.UUID `json:"bundle_id,omitempty"`
 	TotalSessions            int        `json:"total_sessions"`
 	RemainingSessions        int        `json:"remaining_sessions"`
 	PackagePrice             float64    `json:"package_price"`
@@ -1124,14 +1304,15 @@ func (h *Handler) CreatePackage(w http.ResponseWriter, r *http.Request) {
 			pkgPrice = *req.PackagePrice
 		}
 		zonesJSON := marshalZoneNames(req.ZoneNames)
+		subType := strings.TrimSpace(req.SubType)
 		var rawZones []byte
 		if err := tx.QueryRow(r.Context(), `
-			INSERT INTO packages (tenant_id, customer_id, service_id, total_sessions, remaining_sessions, package_price, unit_list_price_snapshot, status, zone_names)
-			VALUES ($1, $2, $3, $4, $4, $5, $6, 'active', $7::jsonb)
-			RETURNING id, tenant_id, customer_id, service_id, total_sessions, remaining_sessions,
+			INSERT INTO packages (tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price, unit_list_price_snapshot, status, zone_names)
+			VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, 'active', $9::jsonb)
+			RETURNING id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
 			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, created_at
-		`, claims.TenantID, req.CustomerID, req.ServiceID, req.TotalSessions, pkgPrice, listPrice, zonesJSON).Scan(
-			&pkg.ID, &pkg.TenantID, &pkg.CustomerID, &pkg.ServiceID,
+		`, claims.TenantID, req.CustomerID, req.ServiceID, subType, req.BundleID, req.TotalSessions, pkgPrice, listPrice, zonesJSON).Scan(
+			&pkg.ID, &pkg.TenantID, &pkg.CustomerID, &pkg.ServiceID, &pkg.SubType, &pkg.BundleID,
 			&pkg.TotalSessions, &pkg.RemainingSessions,
 			&pkg.PackagePrice, &pkg.UnitListPriceSnapshot, &pkg.Status, &rawZones, &pkg.CreatedAt,
 		); err != nil {
@@ -1153,7 +1334,7 @@ func (h *Handler) CreatePackage(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, pkg)
 }
 
-// ListPackages lists treatment packages for the tenant (optionally filtered by customer_id).
+// ListPackages lists treatment packages for the tenant (optionally filtered by customer_id) with pagination.
 func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())
 	if !ok {
@@ -1170,34 +1351,47 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 		}
 		customerFilter = &parsed
 	}
+	limit, offset := parsePagination(r, 200, 5000)
 
 	items := make([]packageDTO, 0)
+	var total int
 	err := h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
 		var (
 			rows pgx.Rows
 			err  error
 		)
 		if customerFilter != nil {
+			if err := tx.QueryRow(r.Context(), `
+				SELECT COUNT(*)::int FROM packages WHERE tenant_id = $1 AND customer_id = $2
+			`, claims.TenantID, *customerFilter).Scan(&total); err != nil {
+				return err
+			}
 			rows, err = tx.Query(r.Context(), `
-				SELECT id, tenant_id, customer_id, service_id, total_sessions, remaining_sessions,
+				SELECT id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
 				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names,
 				       frozen_at, to_char(frozen_until, 'YYYY-MM-DD'), freeze_reason,
 				       to_char(expires_at, 'YYYY-MM-DD'), transferred_from_package_id, created_at
 				FROM packages
 				WHERE tenant_id = $1 AND customer_id = $2
 				ORDER BY created_at DESC
-			`, claims.TenantID, *customerFilter)
+				LIMIT $3 OFFSET $4
+			`, claims.TenantID, *customerFilter, limit, offset)
 		} else {
+			if err := tx.QueryRow(r.Context(), `
+				SELECT COUNT(*)::int FROM packages WHERE tenant_id = $1
+			`, claims.TenantID).Scan(&total); err != nil {
+				return err
+			}
 			rows, err = tx.Query(r.Context(), `
-				SELECT id, tenant_id, customer_id, service_id, total_sessions, remaining_sessions,
+				SELECT id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
 				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names,
 				       frozen_at, to_char(frozen_until, 'YYYY-MM-DD'), freeze_reason,
 				       to_char(expires_at, 'YYYY-MM-DD'), transferred_from_package_id, created_at
 				FROM packages
 				WHERE tenant_id = $1
 				ORDER BY created_at DESC
-				LIMIT 100
-			`, claims.TenantID)
+				LIMIT $2 OFFSET $3
+			`, claims.TenantID, limit, offset)
 		}
 		if err != nil {
 			return err
@@ -1208,7 +1402,7 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 			var p packageDTO
 			var rawZones []byte
 			if err := rows.Scan(
-				&p.ID, &p.TenantID, &p.CustomerID, &p.ServiceID,
+				&p.ID, &p.TenantID, &p.CustomerID, &p.ServiceID, &p.SubType, &p.BundleID,
 				&p.TotalSessions, &p.RemainingSessions,
 				&p.PackagePrice, &p.UnitListPriceSnapshot, &p.Status, &rawZones,
 				&p.FrozenAt, &p.FrozenUntil, &p.FreezeReason,
@@ -1227,7 +1421,13 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"items":    items,
+		"total":    total,
+		"limit":    limit,
+		"offset":   offset,
+		"has_more": offset+len(items) < total,
+	})
 }
 
 // ============================================================================
@@ -1404,19 +1604,55 @@ func (h *Handler) DeletePackage(w http.ResponseWriter, r *http.Request) {
 
 	var affected int64
 	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(r.Context(), `
-			DELETE FROM payment_transactions
-			WHERE tenant_id = $2
-			  AND receivable_id IN (SELECT id FROM receivables WHERE package_id = $1 AND tenant_id = $2)
-		`, pkgID, claims.TenantID); err != nil {
+		var bundleID *uuid.UUID
+		if err := tx.QueryRow(r.Context(), `
+			SELECT bundle_id FROM packages WHERE id = $1 AND tenant_id = $2 FOR UPDATE
+		`, pkgID, claims.TenantID).Scan(&bundleID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
 			return err
 		}
-		if _, err := tx.Exec(r.Context(), `
-			DELETE FROM receivables
-			WHERE package_id = $1 AND tenant_id = $2
-		`, pkgID, claims.TenantID); err != nil {
-			return err
+
+		// If this package is part of a multi-service bundle and other sibling packages remain,
+		// detach the shared receivable from pkgID (repoint to a remaining sibling) and update its description.
+		var remainingSibling uuid.UUID
+		if bundleID != nil {
+			_ = tx.QueryRow(r.Context(), `
+				SELECT id FROM packages
+				WHERE tenant_id = $1 AND bundle_id = $2 AND id <> $3
+				ORDER BY created_at ASC
+				LIMIT 1
+			`, claims.TenantID, *bundleID, pkgID).Scan(&remainingSibling)
 		}
+
+		if remainingSibling != uuid.Nil {
+			if _, err := tx.Exec(r.Context(), `
+				UPDATE receivables
+				SET package_id = $1, updated_at = NOW()
+				WHERE tenant_id = $2 AND (package_id = $3 OR bundle_id = $4)
+			`, remainingSibling, claims.TenantID, pkgID, *bundleID); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.Exec(r.Context(), `
+				DELETE FROM payment_transactions
+				WHERE tenant_id = $2
+				  AND receivable_id IN (
+					SELECT id FROM receivables
+					WHERE tenant_id = $2 AND (package_id = $1 OR ($3::uuid IS NOT NULL AND bundle_id = $3))
+				  )
+			`, pkgID, claims.TenantID, bundleID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(r.Context(), `
+				DELETE FROM receivables
+				WHERE tenant_id = $2 AND (package_id = $1 OR ($3::uuid IS NOT NULL AND bundle_id = $3))
+			`, pkgID, claims.TenantID, bundleID); err != nil {
+				return err
+			}
+		}
+
 		if _, err := tx.Exec(r.Context(), `
 			DELETE FROM package_events
 			WHERE package_id = $1 AND tenant_id = $2
@@ -1428,6 +1664,19 @@ func (h *Handler) DeletePackage(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		affected = tag.RowsAffected()
+
+		if remainingSibling != uuid.Nil && bundleID != nil {
+			newDesc, newTotal, bErr := h.summarizeBundleTx(r.Context(), tx, claims.TenantID, *bundleID)
+			if bErr == nil {
+				_, _ = tx.Exec(r.Context(), `
+					UPDATE receivables
+					SET description = CASE WHEN $1 <> '' THEN $1 ELSE description END,
+					    total_amount = GREATEST(total_amount - GREATEST(total_amount - $2, 0), paid_amount - refunded_amount),
+					    updated_at = NOW()
+					WHERE tenant_id = $3 AND bundle_id = $4 AND status <> 'cancelled'
+				`, newDesc, newTotal, claims.TenantID, *bundleID)
+			}
+		}
 		return nil
 	})
 	if err != nil {

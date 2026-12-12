@@ -30,28 +30,6 @@
 
       <div id="auth-error" class="settle-banner balance_due hidden" style="margin-bottom:14px;"></div>
 
-      <form id="desktop-setup-form" class="form-stack hidden">
-        <div class="settle-banner even small">İlk kurulum: Verileriniz yalnızca bu bilgisayarda saklanır.</div>
-        <label>Salon Adı
-          <input name="salon_name" placeholder="Örn: Aura Güzellik Merkezi" required />
-        </label>
-        <label>Yerel Giriş Şifresi (en az 4 karakter)
-          <input name="password" type="password" minlength="4" placeholder="••••••••" required />
-        </label>
-        <label>Şifre Tekrar
-          <input name="password_confirm" type="password" minlength="4" placeholder="••••••••" required />
-        </label>
-        <button class="btn primary full" type="submit">Kurulumu Tamamla ve Başla</button>
-      </form>
-
-      <form id="desktop-login-form" class="form-stack hidden">
-        <div id="desktop-salon-label" class="muted small" style="font-weight:600;"></div>
-        <label>Yerel Şifre
-          <input name="password" id="desktop-login-password" type="password" placeholder="Şifrenizi girin" required />
-        </label>
-        <button class="btn primary full" type="submit">Giriş Yap</button>
-      </form>
-
       <form id="login-form" class="form-stack">
         <label>Salon Kodu
           <input name="tenant_slug" placeholder="salon-adi" required />
@@ -114,7 +92,6 @@
         <div class="pill-row">
           <button type="button" class="btn xs ghost" data-toggle-theme title="Koyu / Açık Tema">🌙 Koyu</button>
           <button id="logout-btn" class="btn xs ghost" type="button">Çıkış</button>
-          <button id="desktop-shutdown-btn" class="btn xs danger-outline hidden" type="button" title="Uygulamayı tamamen kapat">Kapat</button>
         </div>
       </div>
     </header>
@@ -144,7 +121,10 @@
             <input id="cust-search" class="search-input" type="search" placeholder="Müşteri adı veya telefon ara..." />
             <button id="filter-overdue-btn" class="btn ghost" type="button">Geciken & Bugün</button>
           </div>
-          <button id="open-new-cust-btn" class="btn primary" type="button">+ Yeni Müşteri</button>
+          <div class="pill-row">
+            <button type="button" class="btn danger-outline hidden" data-bulk-delete="customers">Seçilenleri Sil (0)</button>
+            <button id="open-new-cust-btn" class="btn primary" type="button">+ Yeni Müşteri</button>
+          </div>
         </div>
 
         <div class="card" style="padding:0;">
@@ -152,6 +132,7 @@
             <table class="data-table">
               <thead>
                 <tr>
+                  <th class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-all="customers" title="Tümünü seç" /></th>
                   <th>Müşteri</th>
                   <th>Seans Durumu</th>
                   <th>Ödeme / Taksit</th>
@@ -159,10 +140,11 @@
                 </tr>
               </thead>
               <tbody id="customers-body">
-                <tr><td colspan="4" class="muted">Yükleniyor...</td></tr>
+                <tr><td colspan="5" class="muted">Yükleniyor...</td></tr>
               </tbody>
             </table>
           </div>
+          <div id="customers-pager" class="pager-bar hidden"></div>
         </div>
       </section>
 
@@ -203,8 +185,14 @@
           <!-- Left: Packages & 1-Click Session Tracking -->
           <div class="card">
             <div class="card-header">
-              <h3>Seans Paketleri</h3>
-              <button id="open-sale-modal-btn" class="btn xs primary" type="button">+ Paket & Taksit Ekle</button>
+              <div class="pill-row">
+                <input type="checkbox" class="bulk-cb" data-bulk-all="detail-packages" title="Tüm paketleri seç" />
+                <h3>Seans Paketleri</h3>
+              </div>
+              <div class="pill-row">
+                <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-packages">Seçilenleri Sil (0)</button>
+                <button id="open-sale-modal-btn" class="btn xs primary" type="button">+ Paket & Taksit Ekle</button>
+              </div>
             </div>
             <div id="detail-packages-list" class="stack-list"></div>
           </div>
@@ -212,11 +200,18 @@
           <!-- Right: Installments & Payments -->
           <div class="card">
             <div class="card-header">
-              <h3>Taksitler & Ödemeler</h3>
+              <div class="pill-row">
+                <input type="checkbox" class="bulk-cb" data-bulk-all="detail-installments" title="Tüm taksitleri seç" />
+                <h3>Taksitler & Ödemeler</h3>
+              </div>
+              <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-installments">Seçilenleri Sil (0)</button>
             </div>
             <div id="detail-installments-list" class="stack-list"></div>
             <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
-              <div class="muted small" style="font-weight:600;margin-bottom:8px;">Ödeme Geçmişi, Makbuzlar & Dekontlar</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                <span class="muted small" style="font-weight:600;">Ödeme Geçmişi, Makbuzlar & Dekontlar</span>
+                <button type="button" id="print-combined-makbuz-btn" class="btn xs ghost hidden">Toplam Makbuz (3× A4)</button>
+              </div>
               <div id="detail-payments-list" class="stack-list"></div>
               <input id="attach-receipt-input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" class="hidden" />
             </div>
@@ -226,15 +221,25 @@
         <div class="two-col" style="margin-top:18px;">
           <div class="card">
             <div class="card-header">
-              <h3>Formlar & Sözleşmeler</h3>
-              <button id="open-form-picker-btn" class="btn xs primary" type="button">+ Form Oluştur</button>
+              <div class="pill-row">
+                <input type="checkbox" class="bulk-cb" data-bulk-all="detail-forms" title="Tüm formları seç" />
+                <h3>Formlar & Sözleşmeler</h3>
+              </div>
+              <div class="pill-row">
+                <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-forms">Seçilenleri Sil (0)</button>
+                <button id="open-form-picker-btn" class="btn xs primary" type="button">+ Form Oluştur</button>
+              </div>
             </div>
             <div id="detail-forms-list" class="stack-list"></div>
           </div>
 
           <div class="card">
             <div class="card-header">
-              <h3>Seans Geçmişi</h3>
+              <div class="pill-row">
+                <input type="checkbox" class="bulk-cb" data-bulk-all="detail-sessions" title="Tüm seans kayıtlarını seç" />
+                <h3>Seans Geçmişi</h3>
+              </div>
+              <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-sessions">Seçilenleri Sil (0)</button>
             </div>
             <div id="detail-sessions-list" class="stack-list"></div>
           </div>
@@ -260,7 +265,10 @@
             <button type="button" class="btn ghost" data-inst-filter="open" id="inst-tab-open">Tüm Açık Taksitler</button>
             <button type="button" class="btn ghost" data-inst-filter="paid" id="inst-tab-paid">Ödenenler</button>
           </div>
-          <div id="inst-summary-label" class="muted small"></div>
+          <div class="pill-row">
+            <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="installments">Seçilenleri Sil (0)</button>
+            <div id="inst-summary-label" class="muted small"></div>
+          </div>
         </div>
 
         <div class="card" style="padding:0;">
@@ -268,6 +276,7 @@
             <table class="data-table">
               <thead>
                 <tr>
+                  <th class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-all="installments" title="Tümünü seç" /></th>
                   <th>Müşteri</th>
                   <th>Paket / Açıklama</th>
                   <th>Vade Tarihi</th>
@@ -277,10 +286,11 @@
                 </tr>
               </thead>
               <tbody id="installments-body">
-                <tr><td colspan="6" class="muted">Yükleniyor...</td></tr>
+                <tr><td colspan="7" class="muted">Yükleniyor...</td></tr>
               </tbody>
             </table>
           </div>
+          <div id="installments-pager" class="pager-bar hidden"></div>
         </div>
       </section>
 
@@ -291,7 +301,11 @@
             <button type="button" class="btn ghost active-filter" data-archive-tab="packages" id="arch-tab-packages">Tamamlanan Paketler</button>
             <button type="button" class="btn ghost" data-archive-tab="customers" id="arch-tab-customers">Arşivlenen Müşteriler</button>
           </div>
-          <input id="archive-search" class="search-input" type="search" placeholder="Arşivde müşteri, telefon veya hizmet ara..." />
+          <div class="pill-row">
+            <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="archive-packages">Seçilenleri Sil (0)</button>
+            <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="archive-customers">Seçilenleri Sil (0)</button>
+            <input id="archive-search" class="search-input" type="search" placeholder="Arşivde müşteri, telefon veya hizmet ara..." />
+          </div>
         </div>
 
         <div id="archive-packages-wrap" class="card" style="padding:0;">
@@ -299,6 +313,7 @@
             <table class="data-table">
               <thead>
                 <tr>
+                  <th class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-all="archive-packages" title="Tümünü seç" /></th>
                   <th>Müşteri</th>
                   <th>Hizmet / Bölge</th>
                   <th>Seans</th>
@@ -308,10 +323,11 @@
                 </tr>
               </thead>
               <tbody id="archive-packages-body">
-                <tr><td colspan="6" class="muted">Yükleniyor...</td></tr>
+                <tr><td colspan="7" class="muted">Yükleniyor...</td></tr>
               </tbody>
             </table>
           </div>
+          <div id="archive-packages-pager" class="pager-bar hidden"></div>
         </div>
 
         <div id="archive-customers-wrap" class="card hidden" style="padding:0;">
@@ -319,6 +335,7 @@
             <table class="data-table">
               <thead>
                 <tr>
+                  <th class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-all="archive-customers" title="Tümünü seç" /></th>
                   <th>Müşteri</th>
                   <th>Tamamlanan Paket</th>
                   <th>Durum</th>
@@ -326,10 +343,11 @@
                 </tr>
               </thead>
               <tbody id="archive-customers-body">
-                <tr><td colspan="4" class="muted">Yükleniyor...</td></tr>
+                <tr><td colspan="5" class="muted">Yükleniyor...</td></tr>
               </tbody>
             </table>
           </div>
+          <div id="archive-customers-pager" class="pager-bar hidden"></div>
         </div>
       </section>
 
@@ -339,6 +357,7 @@
           <div class="card">
             <div class="card-header">
               <h3>Hizmetler</h3>
+              <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="services">Seçilenleri Sil (0)</button>
             </div>
             <form id="service-form" class="form-stack" style="margin-bottom:18px;">
               <div class="grid-2">
@@ -356,6 +375,9 @@
                   </select>
                 </label>
               </div>
+              <label>Alt Başlıklar / Çeşitler (Opsiyonel, virgülle ayırın)
+                <input name="sub_types" placeholder="Örn: Klasik, Medikal, Hydrafacial, Dermapen" />
+              </label>
               <label class="inline-check">
                 <input type="checkbox" name="supports_zones" checked />
                 Bölge seçimi desteklesin (Lazer vb.)
@@ -365,7 +387,7 @@
 
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>Hizmet</th><th style="width:70px;"></th></tr></thead>
+                <thead><tr><th class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-all="services" title="Tümünü seç" /></th><th>Hizmet & Alt Başlıklar</th><th style="width:165px;"></th></tr></thead>
                 <tbody id="services-body"></tbody>
               </table>
             </div>
@@ -421,42 +443,6 @@
             </div>
           </form>
         </div>
-
-        <div id="desktop-tools-card" class="card hidden" style="margin-top:18px;">
-          <div class="card-header">
-            <div>
-              <h3>Yerel Veri Yedeği & Şifre</h3>
-              <div id="desktop-data-dir-label" class="muted small">Veriler bu bilgisayarda saklanır ve günlük otomatik yedeklenir.</div>
-            </div>
-          </div>
-          <div class="two-col">
-            <div class="form-stack">
-              <div class="pill-row">
-                <button id="desktop-backup-btn" class="btn primary" type="button">Yedek İndir (.json)</button>
-                <button id="desktop-restore-btn" class="btn ghost" type="button">Yedekten Geri Yükle</button>
-                <input id="desktop-restore-input" type="file" accept="application/json,.json" class="hidden" />
-              </div>
-              <div class="muted small">Başka bir bilgisayara geçerken veya format atmadan önce yedeği indirip güvenle saklayabilirsiniz.</div>
-              <div style="padding-top:10px;border-top:1px solid var(--border);margin-top:4px;">
-                <button id="desktop-reset-btn" class="btn danger-outline" type="button">Salonu ve Oturumu Sil (Sıfırla)</button>
-                <div class="muted small" style="margin-top:4px;">Tüm müşteri, paket, taksit, form kayıtlarını ve yerel şifreyi silip ilk kurulum ekranına döner.</div>
-              </div>
-            </div>
-            <form id="desktop-password-form" class="form-stack">
-              <div class="grid-2">
-                <label>Mevcut Şifre
-                  <input name="current_password" type="password" required />
-                </label>
-                <label>Yeni Şifre (en az 4 karakter)
-                  <input name="new_password" type="password" minlength="4" required />
-                </label>
-              </div>
-              <div>
-                <button class="btn ghost" type="submit">Yerel Şifreyi Güncelle</button>
-              </div>
-            </form>
-          </div>
-        </div>
       </section>
     </main>
   </div>
@@ -483,32 +469,28 @@
     </div>
   </div>
 
-  <!-- MODAL 2: NEW PACKAGE & INSTALLMENT PLAN -->
+  <!-- MODAL 2: NEW PACKAGE & INSTALLMENT PLAN (SINGLE OR MULTI-SERVICE BUNDLE) -->
   <div id="sale-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-dialog">
+    <div class="modal-dialog wide" style="max-width:660px;">
       <div class="modal-toolbar">
         <h3 style="margin:0;">Paket & Taksit Planı Ekle</h3>
         <button type="button" class="btn xs ghost" data-close-modal="sale-modal">Kapat</button>
       </div>
       <form id="sale-form" class="form-stack">
-        <label>Hizmet
-          <select id="sale-service" required></select>
-        </label>
-        <div id="sale-zones-wrap" class="split-box hidden">
-          <div class="small muted" style="margin-bottom:6px;">Bölgeler (opsiyonel)</div>
-          <div id="sale-zones-list" class="zone-chip-grid"></div>
+        <div class="sale-items-head">
+          <span class="small muted" style="font-weight:600;">Paket Hizmetleri (Her birinin kendi seans sayısı ve ücreti)</span>
+          <button type="button" id="add-sale-item-btn" class="btn xs ghost">+ Hizmet Ekle</button>
         </div>
-        <div class="grid-2">
-          <label>Toplam Seans
-            <input id="sale-sessions" type="number" min="1" value="8" required />
-          </label>
-          <label>Toplam Paket Fiyatı (₺)
-            <input id="sale-price" type="number" min="0" step="0.01" value="8000" required />
-          </label>
+        <div id="sale-items-list" class="stack-list"></div>
+
+        <div class="sale-total-bar">
+          <span class="small muted">Toplam Paket Ücreti</span>
+          <strong id="sale-total-display" style="font-size:1.1rem;">0,00 ₺</strong>
         </div>
+
         <div class="grid-3">
           <label>Peşinat (₺)
-            <input id="sale-down" type="number" min="0" step="0.01" value="2000" />
+            <input id="sale-down" type="number" min="0" step="0.01" value="0" />
           </label>
           <label>Taksit Sayısı
             <input id="sale-inst-count" type="number" min="0" value="3" />
@@ -700,6 +682,20 @@
         <label>Hizmet
           <select id="edit-pkg-service" required></select>
         </label>
+        <div id="edit-pkg-manual-service-wrap" class="grid-2 hidden">
+          <label>Hizmet Adı (Manuel)
+            <input id="edit-pkg-manual-service" placeholder="Örn: Cilt Bakımı, İpek Kirpik" />
+          </label>
+          <label>Alt Başlık / Çeşit (Opsiyonel)
+            <input id="edit-pkg-manual-subtype" placeholder="Örn: Hydrafacial, Klasik" />
+          </label>
+        </div>
+        <div id="edit-pkg-subtype-wrap" class="hidden">
+          <label>Alt Başlık / Çeşit
+            <select id="edit-pkg-subtype"></select>
+          </label>
+          <input id="edit-pkg-subtype-custom" class="hidden" style="margin-top:8px;" placeholder="Yeni alt başlık adını yazın" />
+        </div>
         <div id="edit-pkg-zones-wrap" class="split-box hidden">
           <div class="small muted" style="margin-bottom:6px;">Bölgeler (opsiyonel)</div>
           <div id="edit-pkg-zones-list" class="zone-chip-grid"></div>
@@ -717,6 +713,31 @@
         </div>
         <div class="muted small">Paket fiyatı değiştiğinde kalan ödenmemiş taksit tutarları otomatik güncellenir.</div>
         <button class="btn primary full" type="submit">Değişiklikleri Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 9B: EDIT BUNDLE (PAKETİ DÜZENLE) -->
+  <div id="edit-bundle-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog wide" style="max-width:680px;">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Paketi Düzenle</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="edit-bundle-modal">Kapat</button>
+      </div>
+      <form id="edit-bundle-form" class="form-stack">
+        <input type="hidden" id="edit-bundle-id" />
+        <div class="sale-items-head">
+          <span class="small muted" style="font-weight:600;">Paket Hizmetleri (Düzenleyebilir, çıkarabilir veya yeni hizmet ekleyebilirsiniz)</span>
+          <button type="button" id="add-edit-bundle-item-btn" class="btn xs ghost">+ Hizmet Ekle</button>
+        </div>
+        <div id="edit-bundle-items-list" class="stack-list"></div>
+
+        <div class="sale-total-bar">
+          <span class="small muted">Toplam Paket Ücreti</span>
+          <strong id="edit-bundle-total-display" style="font-size:1.1rem;">0,00 ₺</strong>
+        </div>
+        <div class="muted small">Toplam fiyat değiştiğinde bu pakete bağlı ödenmemiş taksit tutarları otomatik güncellenir.</div>
+        <button class="btn primary full" type="submit">Paketi Kaydet</button>
       </form>
     </div>
   </div>
@@ -766,6 +787,11 @@
   </div>
 
   <script src="/forms.js"></script>
+  <script src="/js/core.js"></script>
+  <script src="/js/views.js"></script>
+  <script src="/js/packages.js"></script>
+  <script src="/js/receipts.js"></script>
+  <script src="/js/contracts.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

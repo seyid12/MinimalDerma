@@ -73,7 +73,7 @@ func (h *Handler) CreateReceivable(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, rec)
 }
 
-// ListReceivables handles GET /api/v1/finance/receivables[?customer_id=...&only_open=true].
+// ListReceivables handles GET /api/v1/finance/receivables[?customer_id=...&only_open=true&limit=...&offset=...].
 func (h *Handler) ListReceivables(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())
 	if !ok {
@@ -91,13 +91,63 @@ func (h *Handler) ListReceivables(w http.ResponseWriter, r *http.Request) {
 		custFilter = &id
 	}
 	onlyOpen := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("only_open")), "true")
+	limit := 200
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if limit > 5000 {
+		limit = 5000
+	}
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			offset = v
+		}
+	}
 
-	items, err := h.svc.ListReceivables(r.Context(), claims.TenantID, custFilter, onlyOpen)
+	items, total, err := h.svc.ListReceivablesPaged(r.Context(), claims.TenantID, custFilter, onlyOpen, limit, offset)
 	if err != nil {
 		h.writeError(w, claims.TenantID, "list receivables", err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"items":    items,
+		"total":    total,
+		"limit":    limit,
+		"offset":   offset,
+		"has_more": offset+len(items) < total,
+	})
+}
+
+// ListInstallments handles GET /api/v1/finance/installments?filter=overdue|open|paid&limit=50&offset=0.
+func (h *Handler) ListInstallments(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+	filter := strings.TrimSpace(r.URL.Query().Get("filter"))
+	limit := 50
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+
+	page, err := h.svc.ListInstallments(r.Context(), claims.TenantID, filter, limit, offset)
+	if err != nil {
+		h.writeError(w, claims.TenantID, "list installments", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, page)
 }
 
 // RecordPayment handles POST /api/v1/finance/payments.

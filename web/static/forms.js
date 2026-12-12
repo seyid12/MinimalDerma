@@ -185,44 +185,193 @@
     return out;
   }
 
+  function formatPkgService(pkg, svcMap) {
+    if (!pkg) return '';
+    const base = (svcMap && svcMap[pkg.service_id]) || '';
+    const sub = String(pkg.sub_type || '').trim();
+    if (!sub) return base;
+    return base ? `${base} — ${sub}` : sub;
+  }
+
+  function buildCustomerServiceSummary(custPkgs, svcMap) {
+    const activePkgs = (custPkgs || []).filter((p) => p && p.status !== 'cancelled_settled' && p.status !== 'transferred');
+    const selected = [];
+    const addSelected = (val) => {
+      const v = String(val || '').trim();
+      if (!v) return;
+      if (!selected.some((x) => x.toLocaleLowerCase('tr-TR') === v.toLocaleLowerCase('tr-TR'))) {
+        selected.push(v);
+      }
+    };
+
+    const items = [];
+    for (const p of activePkgs) {
+      const fullName = formatPkgService(p, svcMap) || 'Hizmet';
+      const baseName = (svcMap && svcMap[p.service_id]) || fullName;
+      const lowerFull = fullName.toLocaleLowerCase('tr-TR');
+      let matchedStandard = false;
+      for (const item of CONTRACT_SERVICES) {
+        if (lowerFull.includes(item.toLocaleLowerCase('tr-TR'))) {
+          addSelected(item);
+          matchedStandard = true;
+        }
+      }
+      // Always add custom / manual service names or specific sub-types so they appear as selected too.
+      if (!matchedStandard || (p.sub_type && String(p.sub_type).trim())) {
+        addSelected(fullName);
+      } else if (!CONTRACT_SERVICES.some((item) => item.toLocaleLowerCase('tr-TR') === baseName.toLocaleLowerCase('tr-TR'))) {
+        addSelected(fullName);
+      }
+
+      const zones = Array.isArray(p.zone_names) ? p.zone_names.filter(Boolean) : [];
+      for (const zn of zones) {
+        const match = CONTRACT_SERVICES.find((item) => item.toLocaleLowerCase('tr-TR') === String(zn).toLocaleLowerCase('tr-TR'));
+        addSelected(match || zn);
+      }
+
+      const parts = [];
+      if (Number(p.total_sessions || 0) > 0) parts.push(`${Number(p.total_sessions)} Seans`);
+      if (Number(p.package_price || 0) > 0) parts.push(`${fmtMoney(p.package_price)} TL`);
+      const zonesPart = zones.length ? ` [${zones.join(', ')}]` : '';
+      const metaPart = parts.length ? ` (${parts.join(' • ')})` : '';
+      const line = `${fullName}${zonesPart}${metaPart}`;
+      items.push({
+        package_id: p.id || '',
+        service_name: fullName,
+        zones,
+        total_sessions: Number(p.total_sessions || 0),
+        package_price: Number(p.package_price || 0),
+        line,
+      });
+    }
+
+    const detailsText = items.map((it) => it.line).join('\n');
+    return { items, selected, detailsText };
+  }
+
+  function buildContractFinancials(custPkgs, custRecs) {
+    const activePkgs = (custPkgs || []).filter((p) => p && p.status !== 'cancelled_settled' && p.status !== 'transferred');
+    const activeRecs = (custRecs || []).filter((r) => r && r.status !== 'cancelled');
+    const pkgPrice = activePkgs.reduce((acc, p) => acc + Number(p.package_price || 0), 0);
+    const totalAmount = activeRecs.length
+      ? activeRecs.reduce((acc, r) => acc + Number(r.total_amount || 0), 0)
+      : pkgPrice;
+    const downPayment = activeRecs.length
+      ? activeRecs.reduce((acc, r) => acc + Math.max(0, Number(r.paid_amount || 0) - Number(r.refunded_amount || 0)), 0)
+      : 0;
+
+    const allRecInsts = [];
+    for (const r of activeRecs) {
+      if (Array.isArray(r.installments)) {
+        for (const it of r.installments) {
+          if (it.status !== 'cancelled') allRecInsts.push(it);
+        }
+      }
+    }
+    allRecInsts.sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
+
+    const installments = [];
+    for (let i = 0; i < 10; i++) {
+      const src = allRecInsts[i];
+      installments.push({
+        no: i + 1,
+        amount: src ? String(Number(src.amount || 0)) : '',
+        due_date: src && src.due_date ? String(src.due_date).slice(0, 10) : '',
+      });
+    }
+    return {
+      total_price: totalAmount > 0 ? String(Math.round(totalAmount * 100) / 100) : '',
+      down_payment: downPayment > 0 ? String(Math.round(downPayment * 100) / 100) : '',
+      installments,
+    };
+  }
+
+  function syncServicesIntoPayload(formType, existingPayload, customer, packages, services, receivables) {
+    const p = existingPayload && typeof existingPayload === 'object' ? JSON.parse(JSON.stringify(existingPayload)) : {};
+    const svcMap = Object.fromEntries((services || []).map((s) => [s.id, s.name]));
+    const custPkgs = (packages || []).filter((pkg) => pkg.customer_id === customer.id);
+    const summary = buildCustomerServiceSummary(custPkgs, svcMap);
+
+    let changed = false;
+    const prevDetails = String(p.service_details || '').trim();
+    const prevAutoLines = new Set(
+      Array.isArray(p.purchased_services) ? p.purchased_services.map((x) => String(x.line || '').trim()).filter(Boolean) : []
+    );
+    const extraUserLines = prevDetails
+      ? prevDetails
+          .split('\n')
+          .map((l) => l.trim())
+          .filter((l) => l && !prevAutoLines.has(l) && !summary.items.some((it) => it.line === l))
+      : [];
+    const mergedDetails = [...summary.items.map((it) => it.line), ...extraUserLines].join('\n');
+    if (mergedDetails !== prevDetails) {
+      p.service_details = mergedDetails;
+      changed = true;
+    }
+
+    if (JSON.stringify(p.purchased_services || []) !== JSON.stringify(summary.items)) {
+      p.purchased_services = summary.items;
+      changed = true;
+    }
+
+    if (formType === 'installment_contract') {
+      const curSel = Array.isArray(p.selected_services) ? p.selected_services.slice() : [];
+      let nextSel;
+      if (Array.isArray(p.auto_selected_services)) {
+        const prevAutoSet = new Set(p.auto_selected_services.map((x) => String(x).toLocaleLowerCase('tr-TR')));
+        const userManualChecks = curSel.filter((x) => !prevAutoSet.has(String(x).toLocaleLowerCase('tr-TR')));
+        nextSel = summary.selected.slice();
+        for (const extra of userManualChecks) {
+          if (!nextSel.some((x) => x.toLocaleLowerCase('tr-TR') === String(extra).toLocaleLowerCase('tr-TR'))) {
+            nextSel.push(extra);
+          }
+        }
+      } else {
+        // Legacy contract without auto_selected_services: replace cleanly with active package selections so deleted services uncheck.
+        nextSel = summary.selected.slice();
+      }
+
+      if (JSON.stringify(curSel) !== JSON.stringify(nextSel)) {
+        p.selected_services = nextSel;
+        changed = true;
+      }
+      if (JSON.stringify(p.auto_selected_services || []) !== JSON.stringify(summary.selected)) {
+        p.auto_selected_services = summary.selected.slice();
+        changed = true;
+      }
+
+      if (Array.isArray(receivables)) {
+        const custRecs = receivables.filter((r) => r.customer_id === customer.id && r.status !== 'cancelled');
+        const fin = buildContractFinancials(custPkgs, custRecs);
+        if (String(p.total_price || '') !== fin.total_price) {
+          p.total_price = fin.total_price;
+          changed = true;
+        }
+        if (String(p.down_payment || '') !== fin.down_payment) {
+          p.down_payment = fin.down_payment;
+          changed = true;
+        }
+        if (JSON.stringify(p.installments || []) !== JSON.stringify(fin.installments)) {
+          p.installments = fin.installments;
+          changed = true;
+        }
+      }
+    }
+
+    return { payload: p, changed };
+  }
+
   function buildDefaultPayload(formType, customer, packages, receivables, services, profile, sessions) {
     const today = todayISO();
     const svcMap = Object.fromEntries((services || []).map((s) => [s.id, s.name]));
     const svcCatByName = Object.fromEntries((services || []).map((s) => [String(s.name || '').toLocaleLowerCase('tr-TR'), s.category || '']));
     const custPkgs = (packages || []).filter((p) => p.customer_id === customer.id);
-    const custRecs = (receivables || []).filter((r) => r.customer_id === customer.id);
+    const custRecs = (receivables || []).filter((r) => r.customer_id === customer.id && r.status !== 'cancelled');
     const sortedSessions = (sessions || []).slice().sort((a, b) => String(a.performed_at || '').localeCompare(String(b.performed_at || '')));
+    const svcSummary = buildCustomerServiceSummary(custPkgs, svcMap);
 
     if (formType === 'installment_contract') {
-      const selected = [];
-      for (const p of custPkgs) {
-        const sName = (svcMap[p.service_id] || '').toLowerCase();
-        for (const item of CONTRACT_SERVICES) {
-          if (sName.includes(item.toLowerCase()) && !selected.includes(item)) {
-            selected.push(item);
-          }
-        }
-        for (const zn of p.zone_names || []) {
-          const match = CONTRACT_SERVICES.find((item) => item.toLowerCase() === String(zn).toLowerCase());
-          if (match && !selected.includes(match)) selected.push(match);
-        }
-      }
-
-      const activeRec = custRecs[0];
-      const pkgPrice = custPkgs.reduce((acc, p) => acc + Number(p.package_price || 0), 0);
-      const totalAmount = activeRec ? Number(activeRec.total_amount || 0) : pkgPrice;
-      const downPayment = activeRec ? Number(activeRec.paid_amount || 0) : 0;
-
-      const installments = [];
-      const recInsts = activeRec && Array.isArray(activeRec.installments) ? activeRec.installments : [];
-      for (let i = 0; i < 10; i++) {
-        const src = recInsts[i];
-        installments.push({
-          no: i + 1,
-          amount: src ? String(Number(src.amount || 0)) : '',
-          due_date: src && src.due_date ? String(src.due_date).slice(0, 10) : '',
-        });
-      }
+      const fin = buildContractFinancials(custPkgs, custRecs);
 
       return {
         date: today,
@@ -232,15 +381,18 @@
         tax_no: '',
         doc_type: '',
         doc_no: '',
-        selected_services: selected,
+        selected_services: svcSummary.selected,
+        auto_selected_services: svcSummary.selected.slice(),
+        purchased_services: svcSummary.items,
+        service_details: svcSummary.detailsText,
         validity_months: '12',
-        total_price: totalAmount ? String(totalAmount) : '',
+        total_price: fin.total_price,
         total_price_words: '',
-        down_payment: downPayment ? String(downPayment) : '',
+        down_payment: fin.down_payment,
         interest_note: 'TAKSİTLİ SATIŞLARA %30 FAİZ UYGULANMIŞTIR.',
         iban: (profile && profile.iban) || '',
         court_city: (profile && profile.court_city) || 'ANKARA',
-        installments,
+        installments: fin.installments,
       };
     }
 
@@ -253,12 +405,16 @@
         health_detail: '',
         photo_consent: 'hayir',
         practitioner_name: '',
+        purchased_services: svcSummary.items,
+        service_details: svcSummary.detailsText,
       };
     }
 
     if (formType === 'skincare_risk_consent' || formType === 'epilation_risk_consent') {
       return {
         date: today,
+        purchased_services: svcSummary.items,
+        service_details: svcSummary.detailsText,
       };
     }
 
@@ -268,6 +424,8 @@
       return {
         date: today,
         answers,
+        purchased_services: svcSummary.items,
+        service_details: svcSummary.detailsText,
       };
     }
 
@@ -275,7 +433,8 @@
       const skinPkg = custPkgs.find((p) => (svcMap[p.service_id] || '').toLocaleLowerCase('tr-TR').includes('cilt')) || custPkgs[0];
       const skinSessions = sortedSessions.filter((s) => {
         const nm = String(s.service_name || '').toLocaleLowerCase('tr-TR');
-        const cat = svcCatByName[nm] || '';
+        const baseNm = nm.split(' — ')[0].trim();
+        const cat = svcCatByName[nm] || svcCatByName[baseNm] || '';
         return cat === 'skin_care' || nm.includes('cilt') || nm.includes('bakım') || nm.includes('hydra') || nm.includes('peeling') || nm.includes('dermapen');
       });
       const rows = [];
@@ -298,7 +457,7 @@
         date: today,
         skin_type: customer.skin_type_notes || '',
         skin_concern: customer.skin_concern || '',
-        package_type: skinPkg ? (svcMap[skinPkg.service_id] || '') : '',
+        package_type: formatPkgService(skinPkg, svcMap),
         total_sessions: skinPkg ? String(skinPkg.total_sessions || '') : '',
         first_session_date: skinSessions.length ? toLocalISO(skinSessions[0].performed_at) : '',
         last_session_date: skinSessions.length ? toLocalISO(skinSessions[skinSessions.length - 1].performed_at) : '',
@@ -313,7 +472,8 @@
       const laserPkg = custPkgs.find((p) => (svcMap[p.service_id] || '').toLocaleLowerCase('tr-TR').includes('lazer') || (svcMap[p.service_id] || '').toLocaleLowerCase('tr-TR').includes('epilasyon')) || custPkgs[0];
       const laserSessions = sortedSessions.filter((s) => {
         const nm = String(s.service_name || '').toLocaleLowerCase('tr-TR');
-        const cat = svcCatByName[nm] || '';
+        const baseNm = nm.split(' — ')[0].trim();
+        const cat = svcCatByName[nm] || svcCatByName[baseNm] || '';
         return cat === 'laser_epilation' || nm.includes('lazer') || nm.includes('epilasyon') || nm.includes('alex') || nm.includes('diode') || nm.includes('buz');
       });
       const sessionDates = Array.from({ length: 12 }, (_, idx) => (laserSessions[idx] ? toLocalISO(laserSessions[idx].performed_at) : ''));
@@ -333,7 +493,7 @@
         date: today,
         skin_type: customer.skin_type_notes || '',
         hair_type: customer.hair_type || '',
-        package_type: laserPkg ? (svcMap[laserPkg.service_id] || '') : '',
+        package_type: formatPkgService(laserPkg, svcMap),
         total_sessions: laserPkg ? String(laserPkg.total_sessions || '') : '',
         first_session_date: laserSessions.length ? toLocalISO(laserSessions[0].performed_at) : '',
         last_session_date: laserSessions.length ? toLocalISO(laserSessions[laserSessions.length - 1].performed_at) : '',
@@ -506,13 +666,16 @@
         <div class="form-editor-section">
           <h4>Seçilen Hizmetler & Bölgeler</h4>
           <div class="zone-chip-grid">
-            ${CONTRACT_SERVICES.map((name) => `
+            ${[...CONTRACT_SERVICES, ...(p.selected_services || []).filter((n) => !CONTRACT_SERVICES.some((c) => c.toLocaleLowerCase('tr-TR') === String(n).toLocaleLowerCase('tr-TR')))].map((name) => `
               <label class="zone-chip">
                 <input type="checkbox" data-contract-svc="${esc(name)}" ${selSet.has(name) ? 'checked' : ''} />
                 <span>${esc(name)}</span>
               </label>
             `).join('')}
           </div>
+          <label style="margin-top:12px;">Alınan Tüm Hizmetler & Paket Detayları (Manuel Yazılanlar Dahil)
+            <textarea rows="3" data-p="service_details" placeholder="Müşterinin aldığı tüm hizmetler, alt başlıklar, bölgeler, seans ve fiyat detayları...">${esc(p.service_details || '')}</textarea>
+          </label>
         </div>
 
         <div class="form-editor-section">
@@ -566,6 +729,9 @@
               </div>
             </div>
           </div>
+          <label style="margin-top:12px;">Alınan Tüm Hizmetler & Detaylar
+            <textarea rows="2" data-p="service_details" placeholder="Müşterinin aldığı tüm hizmetler ve detayları...">${esc(p.service_details || '')}</textarea>
+          </label>
         </div>
 
         <div class="form-editor-section">
@@ -595,6 +761,9 @@
           <label style="max-width:220px;">Tarih
             <input type="date" data-p="date" value="${esc(p.date || todayISO())}" />
           </label>
+          <label style="margin-top:10px;">Alınan Tüm Hizmetler & Detaylar
+            <textarea rows="2" data-p="service_details" placeholder="Müşterinin aldığı tüm hizmetler ve detayları...">${esc(p.service_details || '')}</textarea>
+          </label>
           <div class="info-preview-box" style="margin-top:12px;">
             <strong>${isSkin ? 'CİLT BAKIMI' : 'EPİLASYON'} HİZMETİNİN RİSKLERİ VE YAN ETKİLERİ</strong>
             <p class="small muted" style="margin:6px 0 0;">
@@ -611,6 +780,9 @@
         <div class="form-editor-section">
           <label style="max-width:220px;">Tarih
             <input type="date" data-p="date" value="${esc(p.date || todayISO())}" />
+          </label>
+          <label style="margin-top:10px;">Alınan Tüm Hizmetler & Detaylar
+            <textarea rows="2" data-p="service_details" placeholder="Müşterinin aldığı tüm hizmetler ve detayları...">${esc(p.service_details || '')}</textarea>
           </label>
           <p class="small muted" style="margin:8px 0 0;">Kalıcı makyaj 11 bilgilendirme ve muvafakat maddesi (kontrol/rötuş koşulları, eyeliner sonrası 8 saat araç kullanmama, fotoğraf izni vb.) A4 formda tam metin olarak yer alır.</p>
         </div>
@@ -845,6 +1017,22 @@
     return `<div style="height:${h}px;"></div>`;
   }
 
+  function renderPurchasedServicesBox(p, customSelectedExtras) {
+    const lines = String((p && p.service_details) || '')
+      .split('\n')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const extras = Array.isArray(customSelectedExtras) ? customSelectedExtras.filter(Boolean) : [];
+    if (!lines.length && !extras.length) return '';
+    return `
+      <div class="doc-purchased-box">
+        <div class="doc-purchased-box-title">ALINAN HİZMETLER VE DETAYLARI</div>
+        ${extras.length ? `<div style="margin-bottom:3px;">${extras.map((e) => `<span style="display:inline-block;margin-right:10px;">● <strong>${esc(e)}</strong></span>`).join('')}</div>` : ''}
+        ${lines.length ? `<ul class="doc-purchased-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
+      </div>
+    `;
+  }
+
   function renderPrintableHTML(record, customer, profile) {
     const p = (record && record.payload) || {};
     const salonName = (profile && (profile.display_name || profile.salon_name)) || 'GÜZELLİK MERKEZİ';
@@ -915,6 +1103,10 @@
               </div>
             `).join('')}
           </div>
+          ${renderPurchasedServicesBox(
+            p,
+            (p.selected_services || []).filter((n) => !CONTRACT_SERVICES.some((c) => c.toLocaleLowerCase('tr-TR') === String(n).toLocaleLowerCase('tr-TR')))
+          )}
 
           <div class="doc-clauses">
             <p><strong>1-</strong> Alıcı, satıcıdan almış olduğu hizmetleri ve (cilt bakımı, incelmede kullanılacak vb.) satıcının iş yerinde görerek ve beğenerek imzalamıştır. Alıcı aldığı hizmetler ve kullanılan malzemeler konusunda ayrıntılı bilgi sahibi olmuştur. Bölgesel incelme ve göğüs bakımı ile ilgili kalp, varis vs. rahatsızlığı ve hamile olmadığı teyit edilmiştir.</p>
@@ -984,6 +1176,7 @@
               <tr><td><strong>Telefon:</strong> ${esc(customer.phone)}</td></tr>
               <tr><td><strong>Adres:</strong> ${esc(customer.address || '')}</td></tr>
             </table>
+            ${renderPurchasedServicesBox(p)}
 
             <div class="doc-sec-bar">LAZER EPİLASYON UYGULAMALARI</div>
             <p class="doc-p">Lazer epilasyon, kıl köklerini hedef alan ışık enerjisi ile yapılan, güvenli ve etkili bir uygulamadır. Cilt tipinize ve kıl yapınıza uygun cihaz ve parametreler kullanılarak işlem planlanır.</p>
@@ -1089,6 +1282,7 @@
             <div class="doc-brand">${esc(salonName)}</div>
           </div>
           <div class="doc-gray-banner">${esc(title)}</div>
+          ${renderPurchasedServicesBox(p)}
           <div class="doc-framed-p">${esc(lead)}</div>
           <ul class="doc-risk-ul">
             ${risks.map((r) => `<li>${esc(r)}</li>`).join('')}
@@ -1144,6 +1338,7 @@
               <td colspan="2"><strong>TELEFON:</strong> ${esc(customer.phone)}</td>
             </tr>
           </table>
+          ${renderPurchasedServicesBox(p)}
 
           <ol class="doc-pmu-ol">
             <li>Uygulanacak yöntem tarafıma <strong>${esc(salonName)}</strong> tarafından izah edildi. İşlem sırasında ve sonrasında ortaya çıkabilecek riskler ve komplikasyonlar konusunda bilgilendirildim.</li>
@@ -1219,6 +1414,7 @@
               <td colspan="2"><strong>TELEFON:</strong> ${esc(customer.phone)}</td>
             </tr>
           </table>
+          ${renderPurchasedServicesBox(p)}
 
           <table class="doc-grid-table">
             <thead>
@@ -1343,6 +1539,7 @@
     FORM_DEFS,
     getFormDef,
     buildDefaultPayload,
+    syncServicesIntoPayload,
     renderEditorHTML,
     initSignaturePad,
     collectEditorData,

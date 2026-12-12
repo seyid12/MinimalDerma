@@ -31,10 +31,26 @@ func NewService(db *database.DB) *Service {
 //  3. The installment schedule (peşinat + remaining taksitler with due dates)
 //  4. Optional immediate multi-method split payment applied FIFO to installments
 func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID uuid.UUID, in PackageSaleInput) (*ReceivableDTO, error) {
-	if in.CustomerID == uuid.Nil || in.ServiceID == uuid.Nil || in.TotalSessions <= 0 {
-		return nil, fmt.Errorf("%w: customer_id, service_id, and total_sessions > 0 are required", ErrValidation)
+	items := in.NormalizedItems()
+	if in.CustomerID == uuid.Nil || len(items) == 0 {
+		return nil, fmt.Errorf("%w: customer_id and at least one service item are required", ErrValidation)
 	}
-	if in.PackagePrice <= 0 {
+
+	var sumCents int64
+	for i, it := range items {
+		if it.ServiceID == uuid.Nil || it.TotalSessions <= 0 {
+			return nil, fmt.Errorf("%w: item[%d] service_id and total_sessions > 0 are required", ErrValidation, i)
+		}
+		if it.PackagePrice < 0 {
+			return nil, fmt.Errorf("%w: item[%d] package_price cannot be negative", ErrValidation, i)
+		}
+		sumCents += toCents(it.PackagePrice)
+	}
+	totalPrice := fromCents(sumCents)
+	if totalPrice <= 0 && in.PackagePrice > 0 {
+		totalPrice = Round2(in.PackagePrice)
+	}
+	if totalPrice <= 0 {
 		return nil, fmt.Errorf("%w: package_price must be > 0", ErrValidation)
 	}
 
@@ -45,7 +61,7 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 		if err != nil {
 			return nil, err
 		}
-		if toCents(initialPayTotal) > toCents(in.PackagePrice) {
+		if toCents(initialPayTotal) > toCents(totalPrice) {
 			return nil, fmt.Errorf("%w: initial_splits total cannot exceed package_price", ErrOverpayment)
 		}
 		if in.DownPayment == 0 {
@@ -67,7 +83,7 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 		firstDue = parsed
 	}
 
-	schedule, err := BuildInstallmentSchedule(in.PackagePrice, in.DownPayment, in.InstallmentCount, now, firstDue, interval)
+	schedule, err := BuildInstallmentSchedule(totalPrice, in.DownPayment, in.InstallmentCount, now, firstDue, interval)
 	if err != nil {
 		return nil, err
 	}
@@ -77,57 +93,83 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 		return nil, fmt.Errorf("%w: %s", ErrValidation, err.Error())
 	}
 
+	var bundlePtr *uuid.UUID
+	if len(items) > 1 {
+		b := uuid.New()
+		bundlePtr = &b
+	}
+
 	var receivableID uuid.UUID
+	var createdPkgIDs []uuid.UUID
 	err = s.db.WithTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		// Verify customer and fetch service name + current single-session list price snapshot.
-		var custName, svcName string
-		var listPrice float64
+		var custName string
 		if err := tx.QueryRow(ctx, `SELECT full_name FROM customers WHERE id = $1 AND tenant_id = $2`, in.CustomerID, tenantID).Scan(&custName); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("%w: customer not found", ErrNotFound)
 			}
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT name, price::float8 FROM services WHERE id = $1 AND tenant_id = $2`, in.ServiceID, tenantID).Scan(&svcName, &listPrice); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return fmt.Errorf("%w: service not found", ErrNotFound)
+
+		// 1. Insert one package per service item (grouped by bundle_id when multi-service).
+		descParts := make([]string, 0, len(items))
+		createdPkgIDs = make([]uuid.UUID, 0, len(items))
+		for _, it := range items {
+			var svcName string
+			var listPrice float64
+			if err := tx.QueryRow(ctx, `SELECT name, price::float8 FROM services WHERE id = $1 AND tenant_id = $2`, it.ServiceID, tenantID).Scan(&svcName, &listPrice); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return fmt.Errorf("%w: service not found", ErrNotFound)
+				}
+				return err
 			}
-			return err
+
+			cleanZones := make([]string, 0, len(it.ZoneNames))
+			for _, z := range it.ZoneNames {
+				if t := strings.TrimSpace(z); t != "" {
+					cleanZones = append(cleanZones, t)
+				}
+			}
+			zonesJSON, err := json.Marshal(cleanZones)
+			if err != nil {
+				zonesJSON = []byte("[]")
+			}
+			subType := strings.TrimSpace(it.SubType)
+			itemPrice := Round2(it.PackagePrice)
+			if len(items) == 1 && itemPrice <= 0 {
+				itemPrice = totalPrice
+			}
+
+			var pkgID uuid.UUID
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO packages (
+					tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
+					package_price, unit_list_price_snapshot, status, zone_names
+				)
+				VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, 'active', $9::jsonb)
+				RETURNING id
+			`, tenantID, in.CustomerID, it.ServiceID, subType, bundlePtr, it.TotalSessions, itemPrice, Round2(listPrice), zonesJSON).Scan(&pkgID); err != nil {
+				return fmt.Errorf("insert package: %w", err)
+			}
+			createdPkgIDs = append(createdPkgIDs, pkgID)
+
+			svcLabel := svcName
+			if subType != "" {
+				svcLabel = svcName + " — " + subType
+			}
+			part := fmt.Sprintf("%s (%d Seans)", svcLabel, it.TotalSessions)
+			if len(cleanZones) > 0 {
+				part = fmt.Sprintf("%s [%s] (%d Seans)", svcLabel, strings.Join(cleanZones, ", "), it.TotalSessions)
+			}
+			descParts = append(descParts, part)
 		}
 
-		// 1. Insert package with commercial price, list price snapshot & optional body zones.
-		cleanZones := make([]string, 0, len(in.ZoneNames))
-		for _, z := range in.ZoneNames {
-			if t := strings.TrimSpace(z); t != "" {
-				cleanZones = append(cleanZones, t)
-			}
-		}
-		zonesJSON, err := json.Marshal(cleanZones)
-		if err != nil {
-			zonesJSON = []byte("[]")
-		}
-		var pkgID uuid.UUID
+		// 2. Insert one unified receivable covering the entire package/bundle.
+		desc := strings.Join(descParts, " + ")
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO packages (
-				tenant_id, customer_id, service_id, total_sessions, remaining_sessions,
-				package_price, unit_list_price_snapshot, status, zone_names
-			)
-			VALUES ($1, $2, $3, $4, $4, $5, $6, 'active', $7::jsonb)
+			INSERT INTO receivables (tenant_id, customer_id, package_id, bundle_id, description, total_amount, paid_amount, status)
+			VALUES ($1, $2, $3, $4, $5, $6, 0, 'open')
 			RETURNING id
-		`, tenantID, in.CustomerID, in.ServiceID, in.TotalSessions, Round2(in.PackagePrice), Round2(listPrice), zonesJSON).Scan(&pkgID); err != nil {
-			return fmt.Errorf("insert package: %w", err)
-		}
-
-		// 2. Insert receivable.
-		desc := fmt.Sprintf("%s — %d Seans Paket", svcName, in.TotalSessions)
-		if len(cleanZones) > 0 {
-			desc = fmt.Sprintf("%s (%s) — %d Seans Paket", svcName, strings.Join(cleanZones, ", "), in.TotalSessions)
-		}
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO receivables (tenant_id, customer_id, package_id, description, total_amount, paid_amount, status)
-			VALUES ($1, $2, $3, $4, $5, 0, 'open')
-			RETURNING id
-		`, tenantID, in.CustomerID, pkgID, desc, Round2(in.PackagePrice)).Scan(&receivableID); err != nil {
+		`, tenantID, in.CustomerID, createdPkgIDs[0], bundlePtr, desc, totalPrice).Scan(&receivableID); err != nil {
 			return fmt.Errorf("insert receivable: %w", err)
 		}
 
@@ -163,7 +205,12 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 		return nil, err
 	}
 
-	return s.GetReceivable(ctx, tenantID, receivableID)
+	dto, err := s.GetReceivable(ctx, tenantID, receivableID)
+	if err != nil {
+		return nil, err
+	}
+	dto.PackageIDs = createdPkgIDs
+	return dto, nil
 }
 
 // CreateReceivable creates a standalone cari debt (e.g., single-session or skincare product).
@@ -725,14 +772,14 @@ func (s *Service) GetReceivable(ctx context.Context, tenantID, receivableID uuid
 	var dto ReceivableDTO
 	err := s.db.WithTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-			SELECT r.id, r.customer_id, c.full_name, r.package_id, r.appointment_id,
+			SELECT r.id, r.customer_id, c.full_name, r.package_id, r.bundle_id, r.appointment_id,
 			       r.description, r.total_amount::float8, r.paid_amount::float8, r.refunded_amount::float8,
 			       r.status, r.created_at
 			FROM receivables r
 			JOIN customers c ON c.id = r.customer_id
 			WHERE r.id = $1 AND r.tenant_id = $2
 		`, receivableID, tenantID).Scan(
-			&dto.ID, &dto.CustomerID, &dto.CustomerName, &dto.PackageID, &dto.AppointmentID,
+			&dto.ID, &dto.CustomerID, &dto.CustomerName, &dto.PackageID, &dto.BundleID, &dto.AppointmentID,
 			&dto.Description, &dto.TotalAmount, &dto.PaidAmount, &dto.RefundedAmount,
 			&dto.Status, &dto.CreatedAt,
 		)
@@ -759,7 +806,24 @@ func (s *Service) GetReceivable(ctx context.Context, tenantID, receivableID uuid
 
 // ListReceivables returns tenant receivables (optionally filtered by customer_id or open-only).
 func (s *Service) ListReceivables(ctx context.Context, tenantID uuid.UUID, customerID *uuid.UUID, onlyOpen bool) ([]ReceivableDTO, error) {
+	items, _, err := s.ListReceivablesPaged(ctx, tenantID, customerID, onlyOpen, 5000, 0)
+	return items, err
+}
+
+// ListReceivablesPaged returns paginated tenant receivables without a hard 100-row ceiling.
+func (s *Service) ListReceivablesPaged(ctx context.Context, tenantID uuid.UUID, customerID *uuid.UUID, onlyOpen bool, limit, offset int) ([]ReceivableDTO, int, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	if limit > 5000 {
+		limit = 5000
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
 	items := make([]ReceivableDTO, 0)
+	var total int
 	err := s.db.WithTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		conds := []string{"r.tenant_id = $1"}
 		args := []any{tenantID}
@@ -770,26 +834,35 @@ func (s *Service) ListReceivables(ctx context.Context, tenantID uuid.UUID, custo
 		if onlyOpen {
 			conds = append(conds, "r.status IN ('open', 'partial')")
 		}
+		whereSQL := strings.Join(conds, " AND ")
+
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*)::int FROM receivables r WHERE `+whereSQL, args...).Scan(&total); err != nil {
+			return err
+		}
+
+		argsPage := append(append([]any{}, args...), limit, offset)
+		limIdx := len(argsPage) - 1
+		offIdx := len(argsPage)
 
 		query := fmt.Sprintf(`
-			SELECT r.id, r.customer_id, c.full_name, r.package_id, r.appointment_id,
+			SELECT r.id, r.customer_id, c.full_name, r.package_id, r.bundle_id, r.appointment_id,
 			       r.description, r.total_amount::float8, r.paid_amount::float8, r.refunded_amount::float8,
 			       r.status, r.created_at
 			FROM receivables r
 			JOIN customers c ON c.id = r.customer_id
 			WHERE %s
 			ORDER BY r.created_at DESC
-			LIMIT 100
-		`, strings.Join(conds, " AND "))
+			LIMIT $%d OFFSET $%d
+		`, whereSQL, limIdx, offIdx)
 
-		rows, err := tx.Query(ctx, query, args...)
+		rows, err := tx.Query(ctx, query, argsPage...)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var d ReceivableDTO
 			if err := rows.Scan(
-				&d.ID, &d.CustomerID, &d.CustomerName, &d.PackageID, &d.AppointmentID,
+				&d.ID, &d.CustomerID, &d.CustomerName, &d.PackageID, &d.BundleID, &d.AppointmentID,
 				&d.Description, &d.TotalAmount, &d.PaidAmount, &d.RefundedAmount,
 				&d.Status, &d.CreatedAt,
 			); err != nil {
@@ -823,7 +896,195 @@ func (s *Service) ListReceivables(ctx context.Context, tenantID uuid.UUID, custo
 		}
 		return nil
 	})
-	return items, err
+	return items, total, err
+}
+
+// InstallmentListItemDTO is a flattened installment row for the paginated Taksitler tab.
+type InstallmentListItemDTO struct {
+	InstallmentID       uuid.UUID `json:"installment_id"`
+	ReceivableID        uuid.UUID `json:"receivable_id"`
+	CustomerID          uuid.UUID `json:"customer_id"`
+	CustomerName        string    `json:"customer_name"`
+	CustomerPhone       string    `json:"customer_phone"`
+	Description         string    `json:"description"`
+	InstallmentNo       int       `json:"installment_no"`
+	DueDate             string    `json:"due_date"`
+	Amount              float64   `json:"amount"`
+	PaidAmount          float64   `json:"paid_amount"`
+	Remaining           float64   `json:"remaining"`
+	Status              string    `json:"status"`
+	IsOverdue           bool      `json:"is_overdue"`
+	IsDueToday          bool      `json:"is_due_today"`
+	OverdueDays         int       `json:"overdue_days"`
+	ReceivableRemaining float64   `json:"receivable_remaining"`
+}
+
+// InstallmentsPageDTO wraps paginated installments with exact server-side tab counts and sum.
+type InstallmentsPageDTO struct {
+	Items       []InstallmentListItemDTO `json:"items"`
+	Total       int                      `json:"total"`
+	TotalAmount float64                  `json:"total_amount"`
+	Counts      map[string]int           `json:"counts"`
+	Limit       int                      `json:"limit"`
+	Offset      int                      `json:"offset"`
+	HasMore     bool                     `json:"has_more"`
+}
+
+// ListInstallments queries installments directly in PostgreSQL with server-side filtering
+// (overdue | open | paid) and pagination, avoiding any client-side 100-row truncation.
+func (s *Service) ListInstallments(ctx context.Context, tenantID uuid.UUID, filter string, limit, offset int) (*InstallmentsPageDTO, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	filter = strings.ToLower(strings.TrimSpace(filter))
+	if filter != "open" && filter != "paid" {
+		filter = "overdue"
+	}
+
+	out := &InstallmentsPageDTO{
+		Items:  make([]InstallmentListItemDTO, 0),
+		Counts: map[string]int{"overdue": 0, "open": 0, "paid": 0},
+		Limit:  limit,
+		Offset: offset,
+	}
+
+	err := s.db.WithTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var tzName string
+		_ = tx.QueryRow(ctx, `SELECT COALESCE(timezone, 'Europe/Istanbul') FROM tenants WHERE id = $1`, tenantID).Scan(&tzName)
+		loc, lErr := time.LoadLocation(tzName)
+		if lErr != nil {
+			loc = time.FixedZone("TRT", 3*3600)
+		}
+		todayStr := time.Now().In(loc).Format("2006-01-02")
+
+		cte := `
+			WITH rec_arch AS (
+				SELECT r.id,
+				       (GREATEST(r.total_amount - (r.paid_amount - r.refunded_amount), 0) <= 0.001
+				        AND (
+				          (r.bundle_id IS NOT NULL AND EXISTS (SELECT 1 FROM packages p WHERE p.tenant_id = $1 AND p.bundle_id = r.bundle_id AND p.status NOT IN ('cancelled_settled', 'transferred'))
+				           AND NOT EXISTS (SELECT 1 FROM packages p WHERE p.tenant_id = $1 AND p.bundle_id = r.bundle_id AND p.status NOT IN ('cancelled_settled', 'transferred') AND p.remaining_sessions > 0))
+				          OR
+				          (r.bundle_id IS NULL AND r.package_id IS NOT NULL AND EXISTS (SELECT 1 FROM packages p WHERE p.tenant_id = $1 AND p.id = r.package_id AND p.status NOT IN ('cancelled_settled', 'transferred') AND p.remaining_sessions = 0))
+				        )) AS is_archived
+				FROM receivables r
+				WHERE r.tenant_id = $1 AND r.status <> 'cancelled'
+			),
+			flat AS (
+				SELECT i.id AS installment_id,
+				       r.id AS receivable_id,
+				       r.customer_id,
+				       c.full_name AS customer_name,
+				       c.phone AS customer_phone,
+				       r.description,
+				       i.installment_no,
+				       to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
+				       i.due_date AS due_date_val,
+				       i.amount::float8 AS amount,
+				       i.paid_amount::float8 AS paid_amount,
+				       GREATEST(i.amount - i.paid_amount, 0)::float8 AS remaining,
+				       GREATEST(r.total_amount - (r.paid_amount - r.refunded_amount), 0)::float8 AS receivable_remaining,
+				       (i.status = 'paid' OR GREATEST(i.amount - i.paid_amount, 0) <= 0.001) AS is_paid,
+				       (i.status NOT IN ('paid', 'cancelled') AND GREATEST(i.amount - i.paid_amount, 0) > 0.001 AND i.due_date < $2::date) AS is_overdue,
+				       (i.status NOT IN ('paid', 'cancelled') AND GREATEST(i.amount - i.paid_amount, 0) > 0.001 AND i.due_date = $2::date) AS is_due_today,
+				       CASE WHEN i.due_date < $2::date THEN ($2::date - i.due_date)::int ELSE 0 END AS overdue_days,
+				       ra.is_archived
+				FROM installments i
+				JOIN receivables r ON r.id = i.receivable_id
+				JOIN rec_arch ra ON ra.id = r.id
+				JOIN customers c ON c.id = r.customer_id
+				WHERE i.tenant_id = $1 AND r.tenant_id = $1 AND i.status <> 'cancelled'
+			)
+		`
+
+		var cntOverdue, cntOpen, cntPaid int
+		if err := tx.QueryRow(ctx, cte+`
+			SELECT COUNT(*) FILTER (WHERE is_overdue OR is_due_today)::int,
+			       COUNT(*) FILTER (WHERE NOT is_paid)::int,
+			       COUNT(*) FILTER (WHERE is_paid AND NOT is_archived)::int
+			FROM flat
+		`, tenantID, todayStr).Scan(&cntOverdue, &cntOpen, &cntPaid); err != nil {
+			return err
+		}
+		out.Counts["overdue"] = cntOverdue
+		out.Counts["open"] = cntOpen
+		out.Counts["paid"] = cntPaid
+
+		var filterWhere, orderBy, sumExpr string
+		switch filter {
+		case "open":
+			filterWhere = "NOT is_paid"
+			orderBy = "due_date_val ASC, installment_no ASC"
+			sumExpr = "COALESCE(SUM(remaining), 0)::float8"
+			out.Total = cntOpen
+		case "paid":
+			filterWhere = "is_paid AND NOT is_archived"
+			orderBy = "due_date_val DESC, installment_no DESC"
+			sumExpr = "COALESCE(SUM(amount), 0)::float8"
+			out.Total = cntPaid
+		default:
+			filterWhere = "is_overdue OR is_due_today"
+			orderBy = "due_date_val ASC, installment_no ASC"
+			sumExpr = "COALESCE(SUM(remaining), 0)::float8"
+			out.Total = cntOverdue
+		}
+
+		if err := tx.QueryRow(ctx, cte+fmt.Sprintf(`SELECT %s FROM flat WHERE %s`, sumExpr, filterWhere), tenantID, todayStr).Scan(&out.TotalAmount); err != nil {
+			return err
+		}
+		out.TotalAmount = Round2(out.TotalAmount)
+
+		rows, err := tx.Query(ctx, cte+fmt.Sprintf(`
+			SELECT installment_id, receivable_id, customer_id, customer_name, customer_phone,
+			       description, installment_no, due_date, amount, paid_amount, remaining,
+			       is_paid, is_overdue, is_due_today, overdue_days, receivable_remaining
+			FROM flat
+			WHERE %s
+			ORDER BY %s
+			LIMIT $3 OFFSET $4
+		`, filterWhere, orderBy), tenantID, todayStr, limit, offset)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var it InstallmentListItemDTO
+			var isPaid bool
+			if err := rows.Scan(
+				&it.InstallmentID, &it.ReceivableID, &it.CustomerID, &it.CustomerName, &it.CustomerPhone,
+				&it.Description, &it.InstallmentNo, &it.DueDate, &it.Amount, &it.PaidAmount, &it.Remaining,
+				&isPaid, &it.IsOverdue, &it.IsDueToday, &it.OverdueDays, &it.ReceivableRemaining,
+			); err != nil {
+				return err
+			}
+			it.Remaining = Round2(it.Remaining)
+			it.ReceivableRemaining = Round2(it.ReceivableRemaining)
+			switch {
+			case isPaid:
+				it.Status = "paid"
+			case it.IsOverdue:
+				it.Status = "overdue"
+			case it.IsDueToday:
+				it.Status = "due_today"
+			default:
+				it.Status = "pending"
+			}
+			out.Items = append(out.Items, it)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	out.HasMore = offset+len(out.Items) < out.Total
+	return out, nil
 }
 
 // GetCustomerLedger builds a customer's complete cari account overview.

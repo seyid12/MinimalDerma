@@ -1,6 +1,7 @@
 package salon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -564,10 +565,10 @@ func (h *Handler) UsePackageSession(w http.ResponseWriter, r *http.Request) {
 			SET remaining_sessions = $1,
 			    status = $2
 			WHERE id = $3 AND tenant_id = $4
-			RETURNING id, tenant_id, customer_id, service_id, total_sessions, remaining_sessions,
+			RETURNING id, tenant_id, customer_id, service_id, sub_type, total_sessions, remaining_sessions,
 			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, created_at
 		`, newRemaining, newStatus, pkgID, claims.TenantID).Scan(
-			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID,
+			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID, &updated.SubType,
 			&updated.TotalSessions, &updated.RemainingSessions,
 			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.CreatedAt,
 		); err != nil {
@@ -613,8 +614,12 @@ func (h *Handler) UsePackageSession(w http.ResponseWriter, r *http.Request) {
 					loc = time.UTC
 				}
 				sessionDate := time.Now().In(loc).Format("2006-01-02")
+				protoName := svcName
+				if updated.SubType != "" {
+					protoName = svcName + " — " + updated.SubType
+				}
 				if newPayload, changed := ApplySessionToTrackingPayload(
-					targetFormType, rawPayload, sessionNo, sessionDate, svcName, strings.TrimSpace(req.Note), zones,
+					targetFormType, rawPayload, sessionNo, sessionDate, protoName, strings.TrimSpace(req.Note), zones,
 				); changed {
 					_, _ = tx.Exec(r.Context(), `
 						UPDATE customer_forms
@@ -665,7 +670,9 @@ func (h *Handler) ListCustomerSessions(w http.ResponseWriter, r *http.Request) {
 	items := make([]customerSessionItemDTO, 0)
 	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `
-			SELECT pe.id, pe.package_id, s.name, p.total_sessions, pe.note, pe.metadata, pe.created_at
+			SELECT pe.id, pe.package_id,
+			       CASE WHEN p.sub_type <> '' THEN s.name || ' — ' || p.sub_type ELSE s.name END,
+			       p.total_sessions, pe.note, pe.metadata, pe.created_at
 			FROM package_events pe
 			JOIN packages p ON p.id = pe.package_id
 			JOIN services s ON s.id = p.service_id
@@ -770,11 +777,54 @@ func (h *Handler) DeleteCustomerSession(w http.ResponseWriter, r *http.Request) 
 
 type updatePackageRequest struct {
 	ServiceID         *uuid.UUID `json:"service_id,omitempty"`
+	SubType           *string    `json:"sub_type,omitempty"`
 	ZoneNames         []string   `json:"zone_names,omitempty"`
 	HasZoneNames      bool       `json:"has_zone_names,omitempty"`
 	TotalSessions     *int       `json:"total_sessions,omitempty"`
 	RemainingSessions *int       `json:"remaining_sessions,omitempty"`
 	PackagePrice      *float64   `json:"package_price,omitempty"`
+}
+
+// summarizeBundleTx returns the combined description and total price of all active/completed packages in a bundle.
+func (h *Handler) summarizeBundleTx(ctx context.Context, tx pgx.Tx, tenantID, bundleID uuid.UUID) (string, float64, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT s.name, p.sub_type, p.zone_names, p.total_sessions, p.package_price::float8
+		FROM packages p
+		JOIN services s ON s.id = p.service_id
+		WHERE p.tenant_id = $1 AND p.bundle_id = $2 AND p.status NOT IN ('cancelled_settled', 'transferred')
+		ORDER BY p.created_at ASC
+	`, tenantID, bundleID)
+	if err != nil {
+		return "", 0, err
+	}
+	defer rows.Close()
+
+	var parts []string
+	var total float64
+	for rows.Next() {
+		var svcName, subType string
+		var rawZones []byte
+		var sessions int
+		var price float64
+		if err := rows.Scan(&svcName, &subType, &rawZones, &sessions, &price); err != nil {
+			return "", 0, err
+		}
+		total += price
+		label := svcName
+		if strings.TrimSpace(subType) != "" {
+			label = svcName + " — " + strings.TrimSpace(subType)
+		}
+		zones := unmarshalZoneNames(rawZones)
+		part := fmt.Sprintf("%s (%d Seans)", label, sessions)
+		if len(zones) > 0 {
+			part = fmt.Sprintf("%s [%s] (%d Seans)", label, strings.Join(zones, ", "), sessions)
+		}
+		parts = append(parts, part)
+	}
+	if err := rows.Err(); err != nil {
+		return "", 0, err
+	}
+	return strings.Join(parts, " + "), finance.Round2(total), nil
 }
 
 // UpdatePackage handles PATCH /api/v1/packages/{id}.
@@ -801,6 +851,8 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
 		var (
 			curServiceID uuid.UUID
+			curSubType   string
+			curBundleID  *uuid.UUID
 			curTotal     int
 			curRem       int
 			curPrice     float64
@@ -808,11 +860,11 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 			rawZones     []byte
 		)
 		if err := tx.QueryRow(r.Context(), `
-			SELECT service_id, total_sessions, remaining_sessions, package_price::float8, status, zone_names
+			SELECT service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price::float8, status, zone_names
 			FROM packages
 			WHERE id = $1 AND tenant_id = $2
 			FOR UPDATE
-		`, pkgID, claims.TenantID).Scan(&curServiceID, &curTotal, &curRem, &curPrice, &curStatus, &rawZones); err != nil {
+		`, pkgID, claims.TenantID).Scan(&curServiceID, &curSubType, &curBundleID, &curTotal, &curRem, &curPrice, &curStatus, &rawZones); err != nil {
 			return err
 		}
 
@@ -825,6 +877,9 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 				return errors.New("validation:seçilen hizmet bulunamadı")
 			}
 			curServiceID = *req.ServiceID
+		}
+		if req.SubType != nil {
+			curSubType = strings.TrimSpace(*req.SubType)
 		}
 
 		zones := unmarshalZoneNames(rawZones)
@@ -865,16 +920,17 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 		if err := tx.QueryRow(r.Context(), `
 			UPDATE packages
 			SET service_id = $1,
-			    zone_names = $2::jsonb,
-			    total_sessions = $3,
-			    remaining_sessions = $4,
-			    package_price = $5,
-			    status = $6
-			WHERE id = $7 AND tenant_id = $8
-			RETURNING id, tenant_id, customer_id, service_id, total_sessions, remaining_sessions,
+			    sub_type = $2,
+			    zone_names = $3::jsonb,
+			    total_sessions = $4,
+			    remaining_sessions = $5,
+			    package_price = $6,
+			    status = $7
+			WHERE id = $8 AND tenant_id = $9
+			RETURNING id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
 			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, created_at
-		`, curServiceID, zonesJSON, curTotal, curRem, curPrice, curStatus, pkgID, claims.TenantID).Scan(
-			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID,
+		`, curServiceID, curSubType, zonesJSON, curTotal, curRem, curPrice, curStatus, pkgID, claims.TenantID).Scan(
+			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID, &updated.SubType, &updated.BundleID,
 			&updated.TotalSessions, &updated.RemainingSessions,
 			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.CreatedAt,
 		); err != nil {
@@ -883,13 +939,25 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 		updated.ZoneNames = unmarshalZoneNames(rawZonesOut)
 
 		// Keep linked receivable description AND (when price changed) open installments in sync.
-		var svcName string
-		_ = tx.QueryRow(r.Context(), `SELECT name FROM services WHERE id = $1 AND tenant_id = $2`, curServiceID, claims.TenantID).Scan(&svcName)
+		targetTotal := finance.Round2(curPrice)
 		desc := ""
-		if svcName != "" {
-			desc = fmt.Sprintf("%s (%d Seans)", svcName, curTotal)
-			if len(zones) > 0 {
-				desc += " — " + strings.Join(zones, ", ")
+		if curBundleID != nil {
+			if bDesc, bTotal, bErr := h.summarizeBundleTx(r.Context(), tx, claims.TenantID, *curBundleID); bErr == nil {
+				desc = bDesc
+				targetTotal = bTotal
+			}
+		} else {
+			var svcName string
+			_ = tx.QueryRow(r.Context(), `SELECT name FROM services WHERE id = $1 AND tenant_id = $2`, curServiceID, claims.TenantID).Scan(&svcName)
+			if svcName != "" {
+				label := svcName
+				if curSubType != "" {
+					label = svcName + " — " + curSubType
+				}
+				desc = fmt.Sprintf("%s (%d Seans)", label, curTotal)
+				if len(zones) > 0 {
+					desc += " — " + strings.Join(zones, ", ")
+				}
 			}
 		}
 
@@ -902,13 +970,14 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 		recErr := tx.QueryRow(r.Context(), `
 			SELECT id, total_amount::float8, paid_amount::float8, refunded_amount::float8
 			FROM receivables
-			WHERE package_id = $1 AND tenant_id = $2 AND status <> 'cancelled'
+			WHERE tenant_id = $2 AND status <> 'cancelled'
+			  AND (package_id = $1 OR ($3::uuid IS NOT NULL AND bundle_id = $3))
 			ORDER BY created_at DESC
 			LIMIT 1
 			FOR UPDATE
-		`, pkgID, claims.TenantID).Scan(&recID, &recTotal, &recPaid, &recRefunded)
+		`, pkgID, claims.TenantID, curBundleID).Scan(&recID, &recTotal, &recPaid, &recRefunded)
 		if recErr == nil {
-			if req.PackagePrice != nil && math.Abs(curPrice-recTotal) > 0.001 {
+			if req.PackagePrice != nil && math.Abs(targetTotal-recTotal) > 0.001 {
 				netPaid := math.Max(0, recPaid-recRefunded)
 				rows, qErr := tx.Query(r.Context(), `
 					SELECT id, installment_no, to_char(due_date, 'YYYY-MM-DD'), amount::float8, paid_amount::float8, status
@@ -934,7 +1003,7 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 
-				updates, extraAmt, rErr := finance.RebalanceOpenInstallments(curPrice, netPaid, openInsts)
+				updates, extraAmt, rErr := finance.RebalanceOpenInstallments(targetTotal, netPaid, openInsts)
 				if rErr != nil {
 					return errors.New("validation:" + rErr.Error())
 				}
@@ -968,7 +1037,7 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 				}
 
 				recStatus := "open"
-				if curPrice <= 0.001 || netPaid >= curPrice-0.001 {
+				if targetTotal <= 0.001 || netPaid >= targetTotal-0.001 {
 					recStatus = "paid"
 				} else if netPaid > 0 {
 					recStatus = "partial"
@@ -980,7 +1049,7 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 					    description = CASE WHEN $3 <> '' THEN $3 ELSE description END,
 					    updated_at = NOW()
 					WHERE id = $4 AND tenant_id = $5
-				`, finance.Round2(curPrice), recStatus, desc, recID, claims.TenantID); err != nil {
+				`, finance.Round2(targetTotal), recStatus, desc, recID, claims.TenantID); err != nil {
 					return err
 				}
 			} else if desc != "" {
@@ -990,24 +1059,24 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 					WHERE id = $2 AND tenant_id = $3
 				`, desc, recID, claims.TenantID)
 			}
-		} else if errors.Is(recErr, pgx.ErrNoRows) && req.PackagePrice != nil && curPrice > 0 {
+		} else if errors.Is(recErr, pgx.ErrNoRows) && req.PackagePrice != nil && targetTotal > 0 {
 			// Package previously had 0 TL (no receivable); create a new receivable + 1 installment.
 			if desc == "" {
 				desc = fmt.Sprintf("Paket (%d Seans)", curTotal)
 			}
 			var newRecID uuid.UUID
 			if err := tx.QueryRow(r.Context(), `
-				INSERT INTO receivables (tenant_id, customer_id, package_id, description, total_amount, paid_amount, status)
-				VALUES ($1, $2, $3, $4, $5, 0, 'open')
+				INSERT INTO receivables (tenant_id, customer_id, package_id, bundle_id, description, total_amount, paid_amount, status)
+				VALUES ($1, $2, $3, $4, $5, $6, 0, 'open')
 				RETURNING id
-			`, claims.TenantID, updated.CustomerID, pkgID, desc, finance.Round2(curPrice)).Scan(&newRecID); err != nil {
+			`, claims.TenantID, updated.CustomerID, pkgID, curBundleID, desc, finance.Round2(targetTotal)).Scan(&newRecID); err != nil {
 				return err
 			}
 			due := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
 			if _, err := tx.Exec(r.Context(), `
 				INSERT INTO installments (tenant_id, receivable_id, installment_no, due_date, amount, paid_amount, status)
 				VALUES ($1, $2, 1, $3::date, $4, 0, 'pending')
-			`, claims.TenantID, newRecID, due, finance.Round2(curPrice)); err != nil {
+			`, claims.TenantID, newRecID, due, finance.Round2(targetTotal)); err != nil {
 				return err
 			}
 		}
