@@ -3,6 +3,7 @@
 .env
 .env.*
 bin/
+backups/
 salon-api
 *.log
 *.tmp

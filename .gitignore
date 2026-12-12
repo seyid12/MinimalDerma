@@ -4,6 +4,7 @@
 !.env.example
 
 # Database backups & encrypted dumps
+backups/
 *.dump
 *.dump.gpg
 *.sql.gz
