@@ -1,0 +1,22 @@
+# Environment secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+
+# Database backups & encrypted dumps
+*.dump
+*.dump.gpg
+*.sql.gz
+
+# Build artifacts & binaries
+/salon-api
+/bin/
+*.exe
+*.test
+*.out
+
+# OS & Editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp

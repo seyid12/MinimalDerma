@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MinimalDerma — Platform Süper Admin</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- ADMIN LOGIN VIEW -->
+  <section id="admin-auth-view" class="auth-shell">
+    <div class="auth-card">
+      <div class="brand-header">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>MinimalDerma Admin</h1>
+          <p class="muted">Salon açma, abonelik yönetimi ve kiracı kontrol merkezi</p>
+        </div>
+      </div>
+
+      <div id="admin-auth-error" class="settle-banner balance_due hidden" style="margin-bottom:12px;font-size:0.88rem;"></div>
+
+      <form id="admin-login-form" class="form-stack">
+        <label>Süper Admin Anahtarı (SUPER_ADMIN_KEY)
+          <input name="admin_key" type="password" placeholder="••••••••••••••••" autocomplete="current-password" required />
+        </label>
+        <button class="btn primary" type="submit">Yönetici Girişi Yap</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ADMIN DASHBOARD VIEW -->
+  <div id="admin-app-view" class="hidden" style="max-width:1180px;margin:0 auto;padding:24px;">
+    <header style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px;">
+      <div class="brand-header compact">
+        <span class="brand-dot"></span>
+        <div>
+          <h2 style="margin:0;">MinimalDerma — Platform Yönetim Paneli</h2>
+          <div class="muted small">Sadece yetkili platform yöneticisi yeni salon açabilir veya askıya alabilir</div>
+        </div>
+      </div>
+      <div class="pill-row">
+        <button id="admin-refresh-btn" class="btn ghost" type="button">Yenile</button>
+        <a href="/" class="btn ghost">Salon Giriş Ekranı</a>
+        <button id="admin-logout-btn" class="btn danger-outline" type="button">Çıkış Yap</button>
+      </div>
+    </header>
+
+    <div class="kpi-grid" style="margin-bottom:20px;">
+      <div class="card kpi-card">
+        <span class="muted small">Toplam Salon</span>
+        <strong id="kpi-total-tenants">0</strong>
+      </div>
+      <div class="card kpi-card">
+        <span class="muted small">Aktif Salon</span>
+        <strong id="kpi-active-tenants">0</strong>
+      </div>
+      <div class="card kpi-card">
+        <span class="muted small">Askıda Salon</span>
+        <strong id="kpi-suspended-tenants">0</strong>
+      </div>
+      <div class="card kpi-card">
+        <span class="muted small">Toplam Müşteri (Tüm Salonlar)</span>
+        <strong id="kpi-total-customers">0</strong>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px;">
+      <h3 style="margin-top:0;">Yeni Salon (Kiracı) Oluştur</h3>
+      <form id="admin-create-tenant-form" class="form-grid">
+        <label>Salon Adı
+          <input name="salon_name" id="adm-salon-name" placeholder="Aura Lazer & Güzellik" required />
+        </label>
+        <label>Salon Kodu (slug — otomatik oluşur)
+          <input name="slug" id="adm-salon-slug" placeholder="aura-lazer" required />
+        </label>
+        <label>Salon Sahibi Ad Soyad
+          <input name="owner_full_name" placeholder="Selin Demir" required />
+        </label>
+        <label>Salon Sahibi E-posta
+          <input name="owner_email" type="email" placeholder="selin@auralazer.com" required />
+        </label>
+        <label>Başlangıç Şifresi (en az 8 karakter)
+          <div style="display:flex;gap:6px;">
+            <input name="password" id="adm-owner-password" type="text" minlength="8" placeholder="Güçlü şifre" required style="flex:1;" />
+            <button id="adm-gen-pw-btn" class="btn ghost xs" type="button">Üret</button>
+          </div>
+        </label>
+        <div style="display:flex;align-items:flex-end;">
+          <button class="btn primary full" type="submit">Salonu Oluştur</button>
+        </div>
+      </form>
+
+      <div id="admin-created-box" class="settle-banner even hidden" style="margin-top:14px;text-align:left;"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Kayıtlı Salonlar</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Salon Adı & Kodu</th>
+              <th>Kullanıcı</th>
+              <th>Müşteri</th>
+              <th>Randevu</th>
+              <th>Kayıt Tarihi</th>
+              <th>Durum</th>
+              <th>İşlem</th>
+            </tr>
+          </thead>
+          <tbody id="admin-tenants-body">
+            <tr><td colspan="7" class="muted">Yükleniyor...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

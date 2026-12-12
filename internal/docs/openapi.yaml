@@ -1,0 +1,668 @@
+openapi: 3.1.0
+info:
+  title: Multi-Tenant Epilasyon & Güzellik Salonu SaaS API
+  version: 1.1.0
+  description: >
+    10+ epilasyon ve güzellik salonunun PostgreSQL Row-Level Security (RLS) izolasyonuyla
+    kullandığı randevu, müşteri kayıt, paket seans takibi, müsait slot hesaplama,
+    ciro/operasyon raporlama ve Meta WhatsApp Business Cloud API + E-posta bildirim sistemi.
+servers:
+  - url: /
+    description: Current API server
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error: { type: string }
+        code: { type: string }
+    RegisterTenantRequest:
+      type: object
+      required: [salon_name, slug, owner_full_name, owner_email, password]
+      properties:
+        salon_name: { type: string, example: "Lumina Estetik" }
+        slug: { type: string, example: "lumina-estetik" }
+        timezone: { type: string, default: "Europe/Istanbul" }
+        owner_full_name: { type: string, example: "Ayşe Yılmaz" }
+        owner_email: { type: string, format: email, example: "ayse@lumina.com" }
+        password: { type: string, minLength: 8, example: "StrongPassword123!" }
+    LoginRequest:
+      type: object
+      required: [tenant_slug, email, password]
+      properties:
+        tenant_slug: { type: string, example: "lumina-estetik" }
+        email: { type: string, format: email }
+        password: { type: string }
+    WhatsAppConfigRequest:
+      type: object
+      required: [waba_id, phone_number_id, access_token]
+      properties:
+        waba_id: { type: string }
+        phone_number_id: { type: string }
+        access_token: { type: string, description: "Encrypted at rest via AES-256-GCM bound to tenant_id AAD" }
+        is_verified: { type: boolean }
+    WorkingHour:
+      type: object
+      required: [day_of_week, open_time, close_time, is_closed]
+      properties:
+        day_of_week: { type: integer, minimum: 0, maximum: 6, description: "0=Pazar .. 6=Cumartesi" }
+        open_time: { type: string, example: "09:00" }
+        close_time: { type: string, example: "19:00" }
+        is_closed: { type: boolean }
+    CustomerRequest:
+      type: object
+      required: [full_name, phone]
+      properties:
+        full_name: { type: string, example: "Zeynep Kaya" }
+        phone: { type: string, example: "+905551234567" }
+        email: { type: string, format: email }
+        skin_type_notes: { type: string, example: "Fitzpatrick Tip III" }
+        whatsapp_opt_in: { type: boolean, default: true }
+        email_opt_in: { type: boolean, default: true }
+    ServiceRequest:
+      type: object
+      required: [name, duration_min, price]
+      properties:
+        name: { type: string, example: "Diode Lazer Tüm Vücut" }
+        duration_min: { type: integer, example: 45 }
+        buffer_min: { type: integer, example: 15 }
+        price: { type: number, example: 1500 }
+    ResourceRequest:
+      type: object
+      required: [name, role]
+      properties:
+        name: { type: string, example: "Alexandrite Cihaz 1" }
+        role: { type: string, enum: [specialist, device, room] }
+    PackageRequest:
+      type: object
+      required: [customer_id, service_id, total_sessions]
+      properties:
+        customer_id: { type: string, format: uuid }
+        service_id: { type: string, format: uuid }
+        total_sessions: { type: integer, minimum: 1, example: 6 }
+    AppointmentCreateRequest:
+      type: object
+      required: [customer_id, service_id, resource_id, start_at]
+      properties:
+        customer_id: { type: string, format: uuid }
+        service_id: { type: string, format: uuid }
+        resource_id: { type: string, format: uuid }
+        package_id: { type: string, format: uuid, nullable: true }
+        start_at: { type: string, format: date-time }
+    AppointmentStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [pending, confirmed, in_progress, completed, cancelled, no_show] }
+paths:
+  /healthz:
+    get:
+      tags: [System]
+      summary: Sağlık ve PostgreSQL bağlantı kontrolü
+      responses:
+        "200": { description: OK }
+  /api/v1/auth/register-tenant:
+    post:
+      tags: [Auth]
+      summary: Yeni salon (tenant) ve salon_owner hesabı oluştur
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterTenantRequest" }
+      responses:
+        "201": { description: Created with JWT }
+        "409": { description: Slug or email already exists }
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Kiracı içi JWT girişi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200": { description: JWT access token }
+        "401": { description: Invalid credentials }
+  /api/v1/auth/logout-all:
+    post:
+      tags: [Auth]
+      security: [{ bearerAuth: [] }]
+      summary: Mevcut kullanıcının tüm cihazlardaki JWT oturumlarını anında iptal et
+      responses:
+        "200": { description: Revoked }
+  /api/v1/users/{id}/revoke:
+    post:
+      tags: [Users]
+      security: [{ bearerAuth: [] }]
+      summary: Personelin oturumlarını anında iptal et ve isteğe bağlı hesabı pasife al (salon_owner)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Revoked }
+  /api/v1/customers/{id}/report:
+    get:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      summary: Müşterinin tüm paket, randevu/seans geçmişi ve ödeme/cari döküm raporunu getir (yazdırılabilir)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Complete printable customer dossier }
+  /api/v1/customers/{id}/consents:
+    get:
+      tags: [KVKK]
+      security: [{ bearerAuth: [] }]
+      summary: Müşterinin KVKK açık rıza kayıt geçmişini listele
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [KVKK]
+      security: [{ bearerAuth: [] }]
+      summary: KVKK sağlık verisi veya WhatsApp/E-posta rızasını kaydet
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "201": { description: Recorded }
+  /api/v1/customers/{id}/anonymize:
+    post:
+      tags: [KVKK]
+      security: [{ bearerAuth: [] }]
+      summary: KVKK unutulma hakkı — finansal kayıtları koruyarak müşteri kişisel verilerini anonimleştir (salon_owner)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Anonymized }
+  /api/v1/users:
+    post:
+      tags: [Users]
+      security: [{ bearerAuth: [] }]
+      summary: Personel hesabı ekle (salon_owner)
+      responses:
+        "201": { description: Created }
+  /api/v1/settings/whatsapp:
+    get:
+      tags: [Settings]
+      security: [{ bearerAuth: [] }]
+      summary: Salon WhatsApp Cloud API yapılandırmasını getir (token gizlidir)
+      responses:
+        "200": { description: OK }
+    put:
+      tags: [Settings]
+      security: [{ bearerAuth: [] }]
+      summary: WhatsApp Access Token'ı AES-256-GCM ile şifreleyip kaydet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WhatsAppConfigRequest" }
+      responses:
+        "200": { description: Saved }
+  /api/v1/settings/working-hours:
+    get:
+      tags: [Settings]
+      security: [{ bearerAuth: [] }]
+      summary: Salon haftalık çalışma saatlerini getir
+      responses:
+        "200": { description: OK }
+    put:
+      tags: [Settings]
+      security: [{ bearerAuth: [] }]
+      summary: Salon haftalık çalışma saatlerini güncelle (salon_owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items: { $ref: "#/components/schemas/WorkingHour" }
+      responses:
+        "200": { description: Updated }
+  /api/v1/customers:
+    get:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      summary: Müşterileri listele / ara
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      summary: Yeni müşteri ekle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerRequest" }
+      responses:
+        "201": { description: Created }
+  /api/v1/services:
+    get:
+      tags: [Catalog]
+      security: [{ bearerAuth: [] }]
+      summary: Hizmetleri listele
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Catalog]
+      security: [{ bearerAuth: [] }]
+      summary: Yeni hizmet oluştur (salon_owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ServiceRequest" }
+      responses:
+        "201": { description: Created }
+  /api/v1/resources:
+    get:
+      tags: [Catalog]
+      security: [{ bearerAuth: [] }]
+      summary: Uzman, cihaz ve odaları listele
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Catalog]
+      security: [{ bearerAuth: [] }]
+      summary: Yeni uzman/cihaz/oda ekle (salon_owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResourceRequest" }
+      responses:
+        "201": { description: Created }
+  /api/v1/packages:
+    get:
+      tags: [Packages]
+      security: [{ bearerAuth: [] }]
+      summary: Çok seanslık paketleri listele
+      parameters:
+        - name: customer_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Packages]
+      security: [{ bearerAuth: [] }]
+      summary: Müşteriye yeni paket tanımla
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PackageRequest" }
+      responses:
+        "201": { description: Created }
+  /api/v1/availability:
+    get:
+      tags: [Appointments]
+      security: [{ bearerAuth: [] }]
+      summary: Seçilen hizmet ve tarih için çakışmasız müsait slotları hesapla
+      parameters:
+        - name: service_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: date
+          in: query
+          required: true
+          schema: { type: string, example: "2026-12-07" }
+        - name: resource_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: step_min
+          in: query
+          schema: { type: integer, default: 15 }
+      responses:
+        "200": { description: Available slots per resource }
+  /api/v1/appointments:
+    get:
+      tags: [Appointments]
+      security: [{ bearerAuth: [] }]
+      summary: Randevuları listele ve filtrele
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, confirmed, completed, cancelled, no_show] }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Appointments]
+      security: [{ bearerAuth: [] }]
+      summary: Double-booking kilidiyle yeni randevu oluştur
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppointmentCreateRequest" }
+      responses:
+        "201": { description: Created }
+        "409": { description: Time slot conflict or insufficient package sessions }
+  /api/v1/appointments/{id}:
+    delete:
+      tags: [Appointments]
+      security: [{ bearerAuth: [] }]
+      summary: Randevuyu kalıcı olarak sil
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Deleted }
+  /api/v1/customers/{id}/blacklist:
+    patch:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      summary: Müşteri No-Show kara liste / uyarı durumunu güncelle
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Updated }
+  /api/v1/customers/{id}:
+    delete:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      summary: Müşteriyi sil (bağlı randevu/paket yoksa)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Customer has linked appointments or packages }
+  /api/v1/services/{id}:
+    delete:
+      tags: [Catalog]
+      security: [{ bearerAuth: [] }]
+      summary: Hizmeti sil (salon_owner)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Service is referenced }
+  /api/v1/resources/{id}:
+    delete:
+      tags: [Catalog]
+      security: [{ bearerAuth: [] }]
+      summary: Uzman/cihaz/oda kaynağını sil (salon_owner)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Resource is referenced }
+  /api/v1/packages/{id}:
+    delete:
+      tags: [Packages]
+      security: [{ bearerAuth: [] }]
+      summary: Paketi sil
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Deleted }
+  /api/v1/appointments/{id}/slip:
+    get:
+      tags: [Appointments]
+      security: [{ bearerAuth: [] }]
+      summary: Müşteri için yazdırılabilir randevu kağıdı / fiş bilgilerini getir
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Printable appointment slip }
+  /api/v1/appointments/{id}/status:
+    patch:
+      tags: [Appointments]
+      security: [{ bearerAuth: [] }]
+      summary: Randevu durumunu güncelle (completed durumunda paket seansı atomik 1 düşer)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppointmentStatusRequest" }
+      responses:
+        "200": { description: Updated }
+  /api/v1/reports/summary:
+    get:
+      tags: [Reports]
+      security: [{ bearerAuth: [] }]
+      summary: Ciro, fiili kasa tahsilatı, randevu durum dağılımı ve bildirim raporu
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, example: "2026-11-05" }
+        - name: to
+          in: query
+          schema: { type: string, example: "2026-12-05" }
+      responses:
+        "200": { description: Summary analytics report }
+  /api/v1/finance/package-sales:
+    post:
+      tags: [Finance]
+      security: [{ bearerAuth: [] }]
+      summary: Peşinat + taksit planı + parçalı çoklu ödeme ile paket satışı oluştur
+      responses:
+        "201": { description: Package & receivable created }
+  /api/v1/finance/receivables:
+    get:
+      tags: [Finance]
+      security: [{ bearerAuth: [] }]
+      summary: Müşteri cari borçlarını ve taksit vadelerini listele
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Finance]
+      security: [{ bearerAuth: [] }]
+      summary: Tek seans / ürün için yeni cari borç kaydı aç
+      responses:
+        "201": { description: Created }
+  /api/v1/finance/payments:
+    post:
+      tags: [Finance]
+      security: [{ bearerAuth: [] }]
+      summary: Çoklu ödeme yöntemiyle (cash, credit_card, bank_transfer, gift_card) parçalı tahsilat al
+      responses:
+        "201": { description: Payment recorded and allocated FIFO to installments }
+  /api/v1/finance/customers/{id}/ledger:
+    get:
+      tags: [Finance]
+      security: [{ bearerAuth: [] }]
+      summary: Müşterinin toplam borç, ödenen, kalan bakiye, gecikmiş taksit ve ödeme geçmişi
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Customer cari ledger }
+  /api/v1/finance/cash-register:
+    get:
+      tags: [Finance]
+      security: [{ bearerAuth: [] }]
+      summary: Ödeme yöntemine göre günlük / tarih aralıklı kasa tahsilat ve iade raporu
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string }
+        - name: to
+          in: query
+          schema: { type: string }
+      responses:
+        "200": { description: Cash register report }
+  /api/v1/packages/{id}/freeze:
+    post:
+      tags: [Packages]
+      security: [{ bearerAuth: [] }]
+      summary: Paketi hamilelik, yaz/bronzlaşma veya sağlık sebebiyle dondur
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Package frozen }
+  /api/v1/packages/{id}/unfreeze:
+    post:
+      tags: [Packages]
+      security: [{ bearerAuth: [] }]
+      summary: Dondurulmuş paketi aktifleştir (varsa geçerlilik süresini dondurulan gün kadar uzatır)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Package reactivated }
+  /api/v1/packages/{id}/transfer:
+    post:
+      tags: [Packages]
+      security: [{ bearerAuth: [] }]
+      summary: Kalan seansları başka müşteriye ve/veya başka hizmete devret (fark varsa cariye yansır)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Sessions transferred }
+  /api/v1/packages/{id}/events:
+    get:
+      tags: [Packages]
+      security: [{ bearerAuth: [] }]
+      summary: Paket dondurma, çözme ve devir denetim geçmişini listele
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Package lifecycle audit log }
+  /api/v1/packages/{id}/settlement-preview:
+    get:
+      tags: [Finance]
+      security: [{ bearerAuth: [] }]
+      summary: Paket iptalinde (kullanılan seans × liste fiyatı) iade/mahsup hesaplama önizlemesi
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Settlement calculation preview }
+  /api/v1/packages/{id}/settle-cancel:
+    post:
+      tags: [Finance]
+      security: [{ bearerAuth: [] }]
+      summary: Paketi iptal edip iade veya kalan mahsup borcu kaydını atomik olarak işle
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Package cancelled and financially settled }
+  /metrics:
+    get:
+      tags: [System]
+      summary: Prometheus metrikleri (HTTP, DB pool, kuyruk derinliği ve dead-letter sayıları)
+      responses:
+        "200": { description: Prometheus exposition format }
+  /api/v1/notifications/logs:
+    get:
+      tags: [Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Kiracıya ait son WhatsApp ve E-posta bildirim loglarını listele
+      responses:
+        "200": { description: OK }
+  /api/v1/notifications/jobs:
+    get:
+      tags: [Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Arka plan iş kuyruğundaki bekleyen/başarısız/dead-letter işleri listele
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, processing, completed, failed, dead] }
+      responses:
+        "200": { description: OK }
+  /api/v1/notifications/jobs/{id}/retry:
+    post:
+      tags: [Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Başarısız veya dead-letter durumundaki bildirim işini tekrar kuyruğa al
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Requeued }
+  /webhooks/whatsapp:
+    get:
+      tags: [Webhooks]
+      summary: Meta hub.challenge doğrulaması
+      responses:
+        "200": { description: Challenge echoed }
+    post:
+      tags: [Webhooks]
+      summary: Meta HMAC-SHA256 imzalı iki yönlü onay/iptal ve teslimat durum webhook'u
+      responses:
+        "200": { description: Processed }
+        "401": { description: Invalid X-Hub-Signature-256 }

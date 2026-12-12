@@ -1,0 +1,69 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: salon_saas_postgres
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-salon_saas}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-salon_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-salon_admin_secret}
+      APP_DB_USER: ${APP_DB_USER:-salon_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-salon_app_secret}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/01-init-app-role.sh:ro
+      - ./migrations/000001_init_schema.up.sql:/docker-entrypoint-initdb.d/02-init-schema.sql:ro
+      - ./migrations/000002_rls_policies.up.sql:/docker-entrypoint-initdb.d/03-rls-policies.sql:ro
+      - ./migrations/000003_job_queue.up.sql:/docker-entrypoint-initdb.d/04-job-queue.sql:ro
+      - ./migrations/000004_working_hours.up.sql:/docker-entrypoint-initdb.d/05-working-hours.sql:ro
+      - ./migrations/000005_finance_ledger.up.sql:/docker-entrypoint-initdb.d/06-finance-ledger.sql:ro
+      - ./migrations/000006_package_lifecycle.up.sql:/docker-entrypoint-initdb.d/07-package-lifecycle.sql:ro
+      - ./migrations/000007_multi_resource_ops.up.sql:/docker-entrypoint-initdb.d/08-multi-resource-ops.sql:ro
+      - ./migrations/000008_security_and_kvkk.up.sql:/docker-entrypoint-initdb.d/09-security-kvkk.sql:ro
+      - ./migrations/000009_db_security_hardening.up.sql:/docker-entrypoint-initdb.d/10-db-security-hardening.sql:ro
+      - ./migrations/000010_specialist_ownership_and_webhook_dedup.up.sql:/docker-entrypoint-initdb.d/11-specialist-ownership-webhook-dedup.sql:ro
+      - ./migrations/000011_platform_admin.up.sql:/docker-entrypoint-initdb.d/12-platform-admin.sql:ro
+      - ./migrations/000012_zones_categories_and_session_notes.up.sql:/docker-entrypoint-initdb.d/13-zones-categories-session-notes.sql:ro
+      - ./migrations/000013_combo_services_and_resource_matrix.up.sql:/docker-entrypoint-initdb.d/14-combo-services-resource-matrix.sql:ro
+      - ./migrations/000014_quick_session_tracking.up.sql:/docker-entrypoint-initdb.d/15-quick-session-tracking.sql:ro
+      - ./docker/postgres/grant-app-role.sql:/docker-entrypoint-initdb.d/16-grant-app-role.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-salon_admin} -d ${POSTGRES_DB:-salon_saas}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optional full-stack local mode: `docker compose --profile app up --build`
+  salon-api:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: salon_saas_api
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      HTTP_ADDR: ":8080"
+      RUN_MIGRATIONS: "false"
+      DATABASE_URL: postgres://${APP_DB_USER:-salon_app}:${APP_DB_PASSWORD:-salon_app_secret}@postgres:5432/${POSTGRES_DB:-salon_saas}?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://${POSTGRES_ADMIN_USER:-salon_admin}:${POSTGRES_ADMIN_PASSWORD:-salon_admin_secret}@postgres:5432/${POSTGRES_DB:-salon_saas}?sslmode=disable
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

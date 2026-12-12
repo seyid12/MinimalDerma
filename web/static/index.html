@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MinimalDerma — Salon Takip Paneli</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- AUTH VIEW -->
+  <section id="auth-view" class="auth-shell">
+    <div class="auth-card">
+      <div class="brand-header" style="justify-content:space-between;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span class="brand-dot"></span>
+          <div>
+            <h1>MinimalDerma</h1>
+            <p class="muted">Müşteri, seans ve taksit yönetimi</p>
+          </div>
+        </div>
+        <button type="button" class="btn xs ghost" data-toggle-theme title="Temayı değiştir">🌙</button>
+      </div>
+
+      <div id="auth-tabs" class="auth-tabs hidden">
+        <button id="tab-login" class="tab-btn active" type="button">Giriş Yap</button>
+        <button id="tab-register" class="tab-btn" type="button">Yeni Salon</button>
+      </div>
+
+      <div id="auth-error" class="settle-banner balance_due hidden" style="margin-bottom:14px;"></div>
+
+      <form id="desktop-setup-form" class="form-stack hidden">
+        <div class="settle-banner even small">İlk kurulum: Verileriniz yalnızca bu bilgisayarda saklanır.</div>
+        <label>Salon Adı
+          <input name="salon_name" placeholder="Örn: Aura Güzellik Merkezi" required />
+        </label>
+        <label>Yerel Giriş Şifresi (en az 4 karakter)
+          <input name="password" type="password" minlength="4" placeholder="••••••••" required />
+        </label>
+        <label>Şifre Tekrar
+          <input name="password_confirm" type="password" minlength="4" placeholder="••••••••" required />
+        </label>
+        <button class="btn primary full" type="submit">Kurulumu Tamamla ve Başla</button>
+      </form>
+
+      <form id="desktop-login-form" class="form-stack hidden">
+        <div id="desktop-salon-label" class="muted small" style="font-weight:600;"></div>
+        <label>Yerel Şifre
+          <input name="password" id="desktop-login-password" type="password" placeholder="Şifrenizi girin" required />
+        </label>
+        <button class="btn primary full" type="submit">Giriş Yap</button>
+      </form>
+
+      <form id="login-form" class="form-stack">
+        <label>Salon Kodu
+          <input name="tenant_slug" placeholder="salon-adi" required />
+        </label>
+        <label>E-posta
+          <input name="email" type="email" placeholder="ornek@salon.com" required />
+        </label>
+        <label>Şifre
+          <input name="password" type="password" placeholder="••••••••" required />
+        </label>
+        <button class="btn primary full" type="submit">Giriş Yap</button>
+      </form>
+
+      <form id="register-form" class="form-stack hidden">
+        <label>Salon Adı
+          <input name="salon_name" id="reg-salon-name" placeholder="Aura Güzellik" required />
+        </label>
+        <label>Salon Kodu
+          <input name="slug" id="reg-salon-slug" placeholder="aura-guzellik" required />
+        </label>
+        <label>Yetkili Ad Soyad
+          <input name="owner_full_name" placeholder="Selin Demir" required />
+        </label>
+        <label>E-posta
+          <input name="owner_email" type="email" placeholder="selin@aura.com" required />
+        </label>
+        <label>Şifre (en az 8 karakter)
+          <input name="password" type="password" minlength="8" required />
+        </label>
+        <label>Davet Kodu (varsa)
+          <input name="invite_code" placeholder="Opsiyonel" autocomplete="off" />
+        </label>
+        <button class="btn primary full" type="submit">Salon Oluştur</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- MINIMALIST APP VIEW -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-brand">
+          <span class="brand-dot"></span>
+          <strong id="nav-user-name">MinimalDerma</strong>
+        </div>
+
+        <nav class="top-nav">
+          <button type="button" class="nav-pill active" data-section="customers">Müşteriler</button>
+          <button type="button" class="nav-pill" data-section="installments">
+            Taksitler
+            <span id="nav-overdue-count" class="nav-count hidden">0</span>
+          </button>
+          <button type="button" class="nav-pill" data-section="archive">
+            Arşiv
+            <span id="nav-archive-count" class="nav-count neutral hidden">0</span>
+          </button>
+          <button type="button" class="nav-pill" data-section="services">Hizmetler</button>
+        </nav>
+
+        <div class="pill-row">
+          <button type="button" class="btn xs ghost" data-toggle-theme title="Koyu / Açık Tema">🌙 Koyu</button>
+          <button id="logout-btn" class="btn xs ghost" type="button">Çıkış</button>
+          <button id="desktop-shutdown-btn" class="btn xs danger-outline hidden" type="button" title="Uygulamayı tamamen kapat">Kapat</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="page-wrap">
+      <!-- 1. CUSTOMERS LIST VIEW -->
+      <section id="sec-customers" class="panel">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="muted small">Aktif Müşteri</span>
+            <strong id="kpi-cust-count">0</strong>
+            <span id="kpi-archive-sub" class="muted small"></span>
+          </div>
+          <div class="kpi-card">
+            <span class="muted small">Toplam Kalan Seans</span>
+            <strong id="kpi-rem-sessions">0</strong>
+          </div>
+          <div id="kpi-overdue-card" class="kpi-card clickable">
+            <span class="muted small">Geciken & Bugün Vadeli</span>
+            <strong id="kpi-overdue-total">0 ₺</strong>
+            <span id="kpi-overdue-sub" class="muted small">Geciken veya bugün vadeli yok</span>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-group">
+            <input id="cust-search" class="search-input" type="search" placeholder="Müşteri adı veya telefon ara..." />
+            <button id="filter-overdue-btn" class="btn ghost" type="button">Geciken & Bugün</button>
+          </div>
+          <button id="open-new-cust-btn" class="btn primary" type="button">+ Yeni Müşteri</button>
+        </div>
+
+        <div class="card" style="padding:0;">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Müşteri</th>
+                  <th>Seans Durumu</th>
+                  <th>Ödeme / Taksit</th>
+                  <th style="width:110px;"></th>
+                </tr>
+              </thead>
+              <tbody id="customers-body">
+                <tr><td colspan="4" class="muted">Yükleniyor...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 1B. CUSTOMER DETAIL VIEW -->
+      <section id="sec-customer-detail" class="panel hidden">
+        <div class="detail-header">
+          <div>
+            <button id="back-to-customers-btn" class="btn xs ghost" type="button" style="margin-bottom:10px;">← Müşteriler</button>
+            <div class="detail-title">
+              <h2 id="detail-cust-name">—</h2>
+              <span id="detail-cust-overdue-badge" class="badge cancelled hidden">Geciken Taksit Var</span>
+            </div>
+            <div id="detail-cust-meta" class="muted small" style="margin-top:4px;">—</div>
+          </div>
+          <div class="pill-row">
+            <button id="detail-edit-btn" class="btn ghost" type="button">Bilgileri Düzenle</button>
+            <button id="detail-print-btn" class="btn ghost" type="button">Rapor Yazdır</button>
+            <button id="detail-delete-btn" class="btn danger-outline" type="button">Müşteriyi Sil</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="muted small">Kalan Seans</span>
+            <strong id="detail-kpi-sessions">0 / 0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="muted small">Kalan Toplam Borç</span>
+            <strong id="detail-kpi-debt">0 ₺</strong>
+          </div>
+          <div id="detail-kpi-overdue-card" class="kpi-card">
+            <span class="muted small">Geciken / Bugün Vadeli</span>
+            <strong id="detail-kpi-overdue">0 ₺</strong>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <!-- Left: Packages & 1-Click Session Tracking -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Seans Paketleri</h3>
+              <button id="open-sale-modal-btn" class="btn xs primary" type="button">+ Paket & Taksit Ekle</button>
+            </div>
+            <div id="detail-packages-list" class="stack-list"></div>
+          </div>
+
+          <!-- Right: Installments & Payments -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Taksitler & Ödemeler</h3>
+            </div>
+            <div id="detail-installments-list" class="stack-list"></div>
+            <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+              <div class="muted small" style="font-weight:600;margin-bottom:8px;">Ödeme Geçmişi, Makbuzlar & Dekontlar</div>
+              <div id="detail-payments-list" class="stack-list"></div>
+              <input id="attach-receipt-input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" class="hidden" />
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col" style="margin-top:18px;">
+          <div class="card">
+            <div class="card-header">
+              <h3>Formlar & Sözleşmeler</h3>
+              <button id="open-form-picker-btn" class="btn xs primary" type="button">+ Form Oluştur</button>
+            </div>
+            <div id="detail-forms-list" class="stack-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Seans Geçmişi</h3>
+            </div>
+            <div id="detail-sessions-list" class="stack-list"></div>
+          </div>
+        </div>
+
+        <div id="detail-archive-card" class="card hidden" style="margin-top:18px;">
+          <div class="card-header">
+            <div>
+              <h3>Arşivlenen Paketler</h3>
+              <div class="muted small">Seansı bitmiş ve tüm taksitleri ödenmiş paketler otomatik buraya taşınır.</div>
+            </div>
+            <span id="detail-archive-count" class="badge confirmed">0</span>
+          </div>
+          <div id="detail-archive-list" class="stack-list"></div>
+        </div>
+      </section>
+
+      <!-- 2. INSTALLMENTS & OVERDUE TRACKER -->
+      <section id="sec-installments" class="panel hidden">
+        <div class="toolbar">
+          <div class="pill-row">
+            <button type="button" class="btn ghost active-filter" data-inst-filter="overdue" id="inst-tab-overdue">Geciken & Bugün</button>
+            <button type="button" class="btn ghost" data-inst-filter="open" id="inst-tab-open">Tüm Açık Taksitler</button>
+            <button type="button" class="btn ghost" data-inst-filter="paid" id="inst-tab-paid">Ödenenler</button>
+          </div>
+          <div id="inst-summary-label" class="muted small"></div>
+        </div>
+
+        <div class="card" style="padding:0;">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Müşteri</th>
+                  <th>Paket / Açıklama</th>
+                  <th>Vade Tarihi</th>
+                  <th>Tutar</th>
+                  <th>Durum</th>
+                  <th style="width:220px;"></th>
+                </tr>
+              </thead>
+              <tbody id="installments-body">
+                <tr><td colspan="6" class="muted">Yükleniyor...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2B. ARCHIVE (COMPLETED & FULLY PAID PACKAGES / CUSTOMERS) -->
+      <section id="sec-archive" class="panel hidden">
+        <div class="toolbar">
+          <div class="pill-row">
+            <button type="button" class="btn ghost active-filter" data-archive-tab="packages" id="arch-tab-packages">Tamamlanan Paketler</button>
+            <button type="button" class="btn ghost" data-archive-tab="customers" id="arch-tab-customers">Arşivlenen Müşteriler</button>
+          </div>
+          <input id="archive-search" class="search-input" type="search" placeholder="Arşivde müşteri, telefon veya hizmet ara..." />
+        </div>
+
+        <div id="archive-packages-wrap" class="card" style="padding:0;">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Müşteri</th>
+                  <th>Hizmet / Bölge</th>
+                  <th>Seans</th>
+                  <th>Ödenen Tutar</th>
+                  <th>Tarih</th>
+                  <th style="width:140px;"></th>
+                </tr>
+              </thead>
+              <tbody id="archive-packages-body">
+                <tr><td colspan="6" class="muted">Yükleniyor...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="archive-customers-wrap" class="card hidden" style="padding:0;">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Müşteri</th>
+                  <th>Tamamlanan Paket</th>
+                  <th>Durum</th>
+                  <th style="width:110px;"></th>
+                </tr>
+              </thead>
+              <tbody id="archive-customers-body">
+                <tr><td colspan="4" class="muted">Yükleniyor...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. SERVICES & ZONES (SIMPLE CATALOG) -->
+      <section id="sec-services" class="panel hidden">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h3>Hizmetler</h3>
+            </div>
+            <form id="service-form" class="form-stack" style="margin-bottom:18px;">
+              <div class="grid-2">
+                <label>Hizmet Adı
+                  <input name="name" placeholder="Örn: Alexandrite Lazer, Cilt Bakımı, G5 Masajı" required />
+                </label>
+                <label>Kategori
+                  <select name="category">
+                    <option value="laser_epilation">Lazer Epilasyon</option>
+                    <option value="skin_care">Cilt Bakımı</option>
+                    <option value="body_contouring">Bölgesel İncelme</option>
+                    <option value="brow_lash_pmu">Kaş, Kirpik & Kalıcı Makyaj</option>
+                    <option value="nail_care">El, Ayak & Tırnak</option>
+                    <option value="classic_beauty">Diğer Bakımlar</option>
+                  </select>
+                </label>
+              </div>
+              <label class="inline-check">
+                <input type="checkbox" name="supports_zones" checked />
+                Bölge seçimi desteklesin (Lazer vb.)
+              </label>
+              <button class="btn primary" type="submit">Hizmet Ekle</button>
+            </form>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Hizmet</th><th style="width:70px;"></th></tr></thead>
+                <tbody id="services-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Lazer Bölgeleri</h3>
+              <button id="seed-zones-btn" class="btn xs ghost" type="button">Hazır 14 Bölgeyi Yükle</button>
+            </div>
+            <form id="zone-form" class="form-stack" style="margin-bottom:18px;">
+              <label>Bölge Adı
+                <input name="name" placeholder="Örn: Tam Bacak" required />
+              </label>
+              <button class="btn ghost" type="submit">Bölge Ekle</button>
+            </form>
+            <div id="zones-list" class="pill-row"></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:18px;">
+          <div class="card-header">
+            <div>
+              <h3>Salon Form Başlığı</h3>
+              <div class="muted small">Sözleşme, onam ve seans takip formlarının üst/alt bilgisinde otomatik görünür.</div>
+            </div>
+          </div>
+          <form id="salon-profile-form" class="form-stack">
+            <div class="grid-3">
+              <label>Salon Adı (Form Başlığı)
+                <input name="display_name" id="prof-display-name" placeholder="Örn: Aura Güzellik Merkezi" />
+              </label>
+              <label>Slogan (Opsiyonel)
+                <input name="tagline" id="prof-tagline" placeholder="Örn: Güzelliğinize Değer Katar" />
+              </label>
+              <label>Salon Telefonu
+                <input name="phone" id="prof-phone" placeholder="05XX XXX XX XX" />
+              </label>
+            </div>
+            <div class="grid-3">
+              <label>Salon Adresi
+                <input name="address" id="prof-address" placeholder="Mahalle, Cadde, No, İlçe / İl" />
+              </label>
+              <label>Banka / IBAN (Sözleşme Madde 11)
+                <input name="iban" id="prof-iban" placeholder="TR00 0000 ..." />
+              </label>
+              <label>Yetkili Mahkeme Şehri
+                <input name="court_city" id="prof-court-city" placeholder="Örn: ANKARA" />
+              </label>
+            </div>
+            <div>
+              <button class="btn primary" type="submit">Form Bilgilerini Kaydet</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="desktop-tools-card" class="card hidden" style="margin-top:18px;">
+          <div class="card-header">
+            <div>
+              <h3>Yerel Veri Yedeği & Şifre</h3>
+              <div id="desktop-data-dir-label" class="muted small">Veriler bu bilgisayarda saklanır ve günlük otomatik yedeklenir.</div>
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="form-stack">
+              <div class="pill-row">
+                <button id="desktop-backup-btn" class="btn primary" type="button">Yedek İndir (.json)</button>
+                <button id="desktop-restore-btn" class="btn ghost" type="button">Yedekten Geri Yükle</button>
+                <input id="desktop-restore-input" type="file" accept="application/json,.json" class="hidden" />
+              </div>
+              <div class="muted small">Başka bir bilgisayara geçerken veya format atmadan önce yedeği indirip güvenle saklayabilirsiniz.</div>
+              <div style="padding-top:10px;border-top:1px solid var(--border);margin-top:4px;">
+                <button id="desktop-reset-btn" class="btn danger-outline" type="button">Salonu ve Oturumu Sil (Sıfırla)</button>
+                <div class="muted small" style="margin-top:4px;">Tüm müşteri, paket, taksit, form kayıtlarını ve yerel şifreyi silip ilk kurulum ekranına döner.</div>
+              </div>
+            </div>
+            <form id="desktop-password-form" class="form-stack">
+              <div class="grid-2">
+                <label>Mevcut Şifre
+                  <input name="current_password" type="password" required />
+                </label>
+                <label>Yeni Şifre (en az 4 karakter)
+                  <input name="new_password" type="password" minlength="4" required />
+                </label>
+              </div>
+              <div>
+                <button class="btn ghost" type="submit">Yerel Şifreyi Güncelle</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL 1: NEW CUSTOMER -->
+  <div id="new-customer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Yeni Müşteri</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="new-customer-modal">Kapat</button>
+      </div>
+      <form id="customer-form" class="form-stack">
+        <label>Ad Soyad
+          <input name="full_name" placeholder="Ayşe Yılmaz" required />
+        </label>
+        <label>Telefon
+          <input name="phone" placeholder="+905551234567" required />
+        </label>
+        <label>Cilt Tipi / Not (Opsiyonel)
+          <input name="skin_type_notes" placeholder="Örn: Hassas cilt, Tip III" />
+        </label>
+        <button class="btn primary full" type="submit">Müşteriyi Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 2: NEW PACKAGE & INSTALLMENT PLAN -->
+  <div id="sale-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Paket & Taksit Planı Ekle</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="sale-modal">Kapat</button>
+      </div>
+      <form id="sale-form" class="form-stack">
+        <label>Hizmet
+          <select id="sale-service" required></select>
+        </label>
+        <div id="sale-zones-wrap" class="split-box hidden">
+          <div class="small muted" style="margin-bottom:6px;">Bölgeler (opsiyonel)</div>
+          <div id="sale-zones-list" class="zone-chip-grid"></div>
+        </div>
+        <div class="grid-2">
+          <label>Toplam Seans
+            <input id="sale-sessions" type="number" min="1" value="8" required />
+          </label>
+          <label>Toplam Paket Fiyatı (₺)
+            <input id="sale-price" type="number" min="0" step="0.01" value="8000" required />
+          </label>
+        </div>
+        <div class="grid-3">
+          <label>Peşinat (₺)
+            <input id="sale-down" type="number" min="0" step="0.01" value="2000" />
+          </label>
+          <label>Taksit Sayısı
+            <input id="sale-inst-count" type="number" min="0" value="3" />
+          </label>
+          <label>İlk Taksit Vadesi
+            <input id="sale-first-due" type="date" />
+          </label>
+        </div>
+        <div id="sale-down-method-wrap">
+          <label>Peşinat Ödeme Yöntemi
+            <select id="sale-down-method">
+              <option value="cash">Nakit</option>
+              <option value="credit_card">Kredi Kartı</option>
+              <option value="bank_transfer">Havale / EFT</option>
+            </select>
+          </label>
+          <label style="margin-top:10px;">Peşinat Banka Dekontu (Fotoğraf / PDF — Opsiyonel)
+            <input id="sale-receipt-file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" />
+          </label>
+        </div>
+        <div id="sale-preview" class="settle-banner even small"></div>
+        <button class="btn primary full" type="submit">Paketi ve Taksitleri Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3: QUICK 1-CLICK SESSION DEDUCTION -->
+  <div id="use-session-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Seans İşle (-1)</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="use-session-modal">Kapat</button>
+      </div>
+      <p id="use-session-info" class="muted small" style="margin-top:0;"></p>
+      <form id="use-session-form" class="form-stack">
+        <input type="hidden" id="use-session-pkg-id" />
+        <label>Seans Notu (Opsiyonel)
+          <input id="use-session-note" placeholder="Örn: 16 Joule, tüm bacak + koltuk altı yapıldı" />
+        </label>
+        <button class="btn accent full" type="submit">1 Seans Tamamlandı Olarak İşle</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: RECORD INSTALLMENT PAYMENT -->
+  <div id="pay-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Taksit Ödemesi Al</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="pay-modal">Kapat</button>
+      </div>
+      <p id="pay-modal-info" class="muted small" style="margin-top:0;"></p>
+      <form id="pay-form" class="form-stack">
+        <input type="hidden" id="pay-receivable-id" />
+        <div class="pill-row">
+          <button type="button" id="pay-fill-inst-btn" class="btn xs ghost">Bu Taksit</button>
+          <button type="button" id="pay-fill-all-btn" class="btn xs ghost">Tüm Kalan Borç</button>
+        </div>
+        <div class="grid-2">
+          <label>Tahsil Edilen Tutar (₺)
+            <input id="pay-amount" type="number" min="0.01" step="0.01" required />
+          </label>
+          <label>Ödeme Yöntemi
+            <select id="pay-method">
+              <option value="cash">Nakit</option>
+              <option value="credit_card">Kredi Kartı</option>
+              <option value="bank_transfer">Havale / EFT</option>
+            </select>
+          </label>
+        </div>
+        <div id="pay-preview" class="settle-banner even small"></div>
+        <label>Açıklama (Opsiyonel)
+          <input id="pay-note" placeholder="Örn: Kasım taksiti" />
+        </label>
+        <label>Banka / Havale Dekontu (Fotoğraf / PDF — Opsiyonel)
+          <input id="pay-receipt-file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" />
+        </label>
+        <button class="btn primary full" type="submit">Ödemeyi Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 5: PRINTABLE A4 DOCUMENT / CUSTOMER REPORT -->
+  <div id="print-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="print-modal-dialog" class="modal-dialog wide">
+      <div class="modal-toolbar no-print">
+        <h3 id="print-modal-title" style="margin:0;">Yazdırılabilir Belge</h3>
+        <div class="pill-row">
+          <button type="button" id="do-print-btn" class="btn primary xs">Yazdır / PDF</button>
+          <button type="button" class="btn ghost xs" data-close-modal="print-modal">Kapat</button>
+        </div>
+      </div>
+      <div id="print-sheet" class="print-sheet"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 5B: BANK RECEIPT (DEKONT) PREVIEW -->
+  <div id="receipt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog wide">
+      <div class="modal-toolbar">
+        <div>
+          <h3 id="receipt-modal-title" style="margin:0;">Banka Dekontu</h3>
+          <div id="receipt-modal-sub" class="muted small"></div>
+        </div>
+        <div class="pill-row">
+          <button type="button" id="receipt-download-btn" class="btn primary xs">İndir / Aç</button>
+          <button type="button" id="receipt-delete-btn" class="btn danger-outline xs">Dekontu Sil</button>
+          <button type="button" class="btn ghost xs" data-close-modal="receipt-modal">Kapat</button>
+        </div>
+      </div>
+      <div id="receipt-preview-body" style="text-align:center;max-height:70vh;overflow:auto;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: EDIT CUSTOMER DETAILS (FORM PROFILE) -->
+  <div id="edit-customer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog wide">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Müşteri Bilgilerini Düzenle</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="edit-customer-modal">Kapat</button>
+      </div>
+      <form id="edit-customer-form" class="form-stack">
+        <div class="grid-2">
+          <label>Ad Soyad
+            <input name="full_name" id="edit-cust-name" required />
+          </label>
+          <label>Telefon
+            <input name="phone" id="edit-cust-phone" required />
+          </label>
+        </div>
+        <label>Ev Adresi
+          <input name="address" id="edit-cust-address" placeholder="Sözleşme ve onam formlarında otomatik dolar" />
+        </label>
+        <div class="grid-3">
+          <label>Cilt Tipi / Not
+            <input name="skin_type_notes" id="edit-cust-skin" placeholder="Örn: Karma, Tip III" />
+          </label>
+          <label>Kıl Tipi (Lazer Formu)
+            <input name="hair_type" id="edit-cust-hair" placeholder="Örn: Orta / Kalın" />
+          </label>
+          <label>Cilt Sorunu / Endişe
+            <input name="skin_concern" id="edit-cust-concern" placeholder="Örn: Leke, akne, nem" />
+          </label>
+        </div>
+        <button class="btn primary full" type="submit">Bilgileri Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 7: FORM PICKER (ALL 7 SALON FORMS) -->
+  <div id="form-picker-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog wide">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Form veya Sözleşme Seç</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="form-picker-modal">Kapat</button>
+      </div>
+      <div id="form-picker-grid" class="form-picker-grid"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 8: INTERACTIVE FORM EDITOR & DIGITAL SIGNATURE -->
+  <div id="form-editor-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="form-editor-dialog" class="modal-dialog wide">
+      <div class="modal-toolbar">
+        <div>
+          <h3 id="form-editor-title" style="margin:0;">Form</h3>
+          <div id="form-editor-subtitle" class="muted small"></div>
+        </div>
+        <button type="button" class="btn xs ghost" data-close-modal="form-editor-modal">Kapat</button>
+      </div>
+      <div id="form-editor-body" class="form-editor-body"></div>
+      <div class="form-editor-actions">
+        <button type="button" class="btn ghost" data-close-modal="form-editor-modal">Vazgeç</button>
+        <button type="button" id="form-save-btn" class="btn primary">Kaydet</button>
+        <button type="button" id="form-save-print-btn" class="btn accent">Kaydet ve A4 Yazdır</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 9: EDIT PACKAGE -->
+  <div id="edit-package-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Paketi Düzenle</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="edit-package-modal">Kapat</button>
+      </div>
+      <form id="edit-package-form" class="form-stack">
+        <input type="hidden" id="edit-pkg-id" />
+        <label>Hizmet
+          <select id="edit-pkg-service" required></select>
+        </label>
+        <div id="edit-pkg-zones-wrap" class="split-box hidden">
+          <div class="small muted" style="margin-bottom:6px;">Bölgeler (opsiyonel)</div>
+          <div id="edit-pkg-zones-list" class="zone-chip-grid"></div>
+        </div>
+        <div class="grid-3">
+          <label>Toplam Seans
+            <input id="edit-pkg-total" type="number" min="1" required />
+          </label>
+          <label>Kalan Seans
+            <input id="edit-pkg-remaining" type="number" min="0" required />
+          </label>
+          <label>Paket Fiyatı (₺)
+            <input id="edit-pkg-price" type="number" min="0" step="0.01" required />
+          </label>
+        </div>
+        <div class="muted small">Paket fiyatı değiştiğinde kalan ödenmemiş taksit tutarları otomatik güncellenir.</div>
+        <button class="btn primary full" type="submit">Değişiklikleri Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 10: EDIT SESSION LOG -->
+  <div id="edit-session-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Seans Kaydını Düzenle</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="edit-session-modal">Kapat</button>
+      </div>
+      <p id="edit-sess-info" class="muted small" style="margin-top:0;"></p>
+      <form id="edit-session-form" class="form-stack">
+        <input type="hidden" id="edit-sess-id" />
+        <label>Seans Tarihi
+          <input id="edit-sess-date" type="date" required />
+        </label>
+        <label>Seans Notu
+          <input id="edit-sess-note" placeholder="Örn: 16 Joule, tüm bacak yapıldı" />
+        </label>
+        <button class="btn primary full" type="submit">Seansı Güncelle</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 11: EDIT INSTALLMENT -->
+  <div id="edit-installment-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Taksiti Düzenle</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="edit-installment-modal">Kapat</button>
+      </div>
+      <p id="edit-inst-info" class="muted small" style="margin-top:0;"></p>
+      <form id="edit-installment-form" class="form-stack">
+        <input type="hidden" id="edit-inst-id" />
+        <div class="grid-2">
+          <label>Vade Tarihi
+            <input id="edit-inst-due" type="date" required />
+          </label>
+          <label>Taksit Tutarı (₺)
+            <input id="edit-inst-amount" type="number" min="0.01" step="0.01" required />
+          </label>
+        </div>
+        <button class="btn primary full" type="submit">Taksiti Güncelle</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/forms.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
