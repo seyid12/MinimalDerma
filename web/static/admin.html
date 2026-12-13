@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <!-- ADMIN LOGIN VIEW -->
   <section id="admin-auth-view" class="auth-shell">
@@ -19,7 +19,7 @@
         <img src="/logo.png" alt="MinimalDerma" class="brand-logo auth-logo" />
         <div>
           <h1>MinimalDerma Admin</h1>
-          <p class="muted">Salon açma, abonelik yönetimi ve kiracı kontrol merkezi</p>
+          <p class="muted">Salon açma, kullanıcı yönetimi ve kiracı kontrol merkezi</p>
         </div>
       </div>
 
@@ -35,16 +35,17 @@
   </section>
 
   <!-- ADMIN DASHBOARD VIEW -->
-  <div id="admin-app-view" class="hidden" style="max-width:1180px;margin:0 auto;padding:24px;">
+  <div id="admin-app-view" class="hidden" style="max-width:1260px;margin:0 auto;padding:24px;">
     <header style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px;">
       <div class="brand-header compact">
         <img src="/logo.png" alt="MinimalDerma" class="brand-logo topbar-logo" />
         <div>
           <h2 style="margin:0;">MinimalDerma — Platform Yönetim Paneli</h2>
-          <div class="muted small">Sadece yetkili platform yöneticisi yeni salon açabilir veya askıya alabilir</div>
+          <div class="muted small">Salon oluşturma, yetkili/kullanıcı yönetimi, şifre sıfırlama ve durum kontrolü</div>
         </div>
       </div>
       <div class="pill-row">
+        <button id="admin-theme-btn" class="btn ghost" type="button" title="Koyu / Açık Tema">🌙 Koyu</button>
         <button id="admin-refresh-btn" class="btn ghost" type="button">Yenile</button>
         <a href="/" class="btn ghost">Salon Giriş Ekranı</a>
         <button id="admin-logout-btn" class="btn danger-outline" type="button">Çıkış Yap</button>
@@ -100,25 +101,149 @@
     </div>
 
     <div class="card">
-      <h3 style="margin-top:0;">Kayıtlı Salonlar</h3>
+      <div class="card-header" style="margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+        <h3 style="margin:0;">Kayıtlı Salonlar</h3>
+        <div class="pill-row" style="flex-wrap:wrap;">
+          <input id="admin-tenant-search" class="search-input" type="search" placeholder="Salon adı, kodu veya yetkili ara..." style="min-width:240px;" />
+          <select id="admin-tenant-status-filter" class="toolbar-select compact" title="Durum Filtresi">
+            <option value="all">Tümü</option>
+            <option value="active">Aktif</option>
+            <option value="suspended">Askıda</option>
+          </select>
+        </div>
+      </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
               <th>Salon Adı & Kodu</th>
-              <th>Kullanıcı</th>
-              <th>Müşteri</th>
-              <th>Randevu</th>
+              <th>Salon Sahibi / Yetkili</th>
+              <th>Kullanım Özeti</th>
               <th>Kayıt Tarihi</th>
               <th>Durum</th>
-              <th>İşlem</th>
+              <th style="text-align:right;">İşlemler</th>
             </tr>
           </thead>
           <tbody id="admin-tenants-body">
-            <tr><td colspan="7" class="muted">Yükleniyor...</td></tr>
+            <tr><td colspan="6" class="muted">Yükleniyor...</td></tr>
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL 1: EDIT TENANT & OWNER INFO -->
+  <div id="admin-edit-tenant-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Salon & Yetkili Bilgilerini Düzenle</h3>
+        <button type="button" class="btn xs ghost" data-close-admin-modal="admin-edit-tenant-modal">Kapat</button>
+      </div>
+      <form id="admin-edit-tenant-form" class="form-stack">
+        <input type="hidden" id="edit-tenant-id" />
+        <label>Salon Adı
+          <input id="edit-tenant-name" required />
+        </label>
+        <label>Salon Kodu (slug)
+          <input id="edit-tenant-slug" required />
+        </label>
+        <label>Salon Sahibi Ad Soyad
+          <input id="edit-tenant-owner-name" required />
+        </label>
+        <label>Salon Sahibi E-posta
+          <input id="edit-tenant-owner-email" type="email" required />
+        </label>
+        <button class="btn primary full" type="submit">Değişiklikleri Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 2: TENANT USERS MANAGER -->
+  <div id="admin-users-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog wide">
+      <div class="modal-toolbar">
+        <div>
+          <h3 id="admin-users-modal-title" style="margin:0;">Salon Kullanıcıları</h3>
+          <div id="admin-users-modal-sub" class="muted small"></div>
+        </div>
+        <button type="button" class="btn xs ghost" data-close-admin-modal="admin-users-modal">Kapat</button>
+      </div>
+
+      <div id="admin-users-list" class="stack-list" style="margin-bottom:16px;"></div>
+
+      <div style="border-top:1px solid var(--border);padding-top:14px;">
+        <h4 style="margin:0 0 10px;">Bu Salona Yeni Kullanıcı / Personel Ekle</h4>
+        <form id="admin-create-user-form" class="form-grid">
+          <label>Ad Soyad
+            <input id="adm-new-user-name" placeholder="Zeynep Kaya" required />
+          </label>
+          <label>E-posta
+            <input id="adm-new-user-email" type="email" placeholder="zeynep@salon.com" required />
+          </label>
+          <label>Yetki / Rol
+            <select id="adm-new-user-role">
+              <option value="reception">Resepsiyon</option>
+              <option value="specialist">Uzman (Telefon Maskeli)</option>
+              <option value="salon_owner">Salon Sahibi (Tam Yetki)</option>
+            </select>
+          </label>
+          <label>Şifre (en az 8 karakter)
+            <div style="display:flex;gap:6px;">
+              <input id="adm-new-user-pw" type="text" minlength="8" placeholder="Güçlü şifre" required style="flex:1;" />
+              <button id="adm-gen-user-pw-btn" class="btn ghost xs" type="button">Üret</button>
+            </div>
+          </label>
+          <div style="display:flex;align-items:flex-end;">
+            <button class="btn primary full" type="submit">Kullanıcıyı Ekle</button>
+          </div>
+        </form>
+        <div id="admin-user-created-box" class="settle-banner even hidden" style="margin-top:12px;text-align:left;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: RESET USER PASSWORD -->
+  <div id="admin-reset-pw-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Kullanıcı Şifresini Sıfırla</h3>
+        <button type="button" class="btn xs ghost" data-close-admin-modal="admin-reset-pw-modal">Kapat</button>
+      </div>
+      <p id="reset-pw-info" class="muted small" style="margin-top:0;"></p>
+      <form id="admin-reset-pw-form" class="form-stack">
+        <input type="hidden" id="reset-pw-tenant-id" />
+        <input type="hidden" id="reset-pw-user-id" />
+        <input type="hidden" id="reset-pw-tenant-name" />
+        <input type="hidden" id="reset-pw-tenant-slug" />
+        <input type="hidden" id="reset-pw-user-email" />
+        <label>Yeni Şifre (en az 8 karakter)
+          <div style="display:flex;gap:6px;">
+            <input id="reset-pw-input" type="text" minlength="8" placeholder="Yeni güçlü şifre" required style="flex:1;" />
+            <button id="reset-pw-gen-btn" class="btn ghost xs" type="button">Üret</button>
+          </div>
+        </label>
+        <button class="btn primary full" type="submit">Şifreyi Sıfırla & Eski Oturumları Kapat</button>
+      </form>
+      <div id="reset-pw-result-box" class="settle-banner even hidden" style="margin-top:12px;text-align:left;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: PERMANENT TENANT DELETE CONFIRMATION -->
+  <div id="admin-delete-tenant-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;color:var(--danger);">Salonu Kalıcı Olarak Sil</h3>
+        <button type="button" class="btn xs ghost" data-close-admin-modal="admin-delete-tenant-modal">Kapat</button>
+      </div>
+      <div id="delete-tenant-warning" class="settle-banner balance_due small" style="margin-bottom:12px;"></div>
+      <form id="admin-delete-tenant-form" class="form-stack">
+        <input type="hidden" id="delete-tenant-id" />
+        <input type="hidden" id="delete-tenant-expected-slug" />
+        <label id="delete-tenant-confirm-label">Onaylamak için salon kodunu yazın:
+          <input id="delete-tenant-confirm-input" autocomplete="off" required />
+        </label>
+        <button id="delete-tenant-submit-btn" class="btn danger-outline full" type="submit" disabled>Salonu ve Tüm Verilerini Kalıcı Sil</button>
+      </form>
     </div>
   </div>
 

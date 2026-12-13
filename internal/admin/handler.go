@@ -217,23 +217,29 @@ func (h *Handler) Me(w http.ResponseWriter, _ *http.Request) {
 }
 
 type tenantSummaryDTO struct {
-	ID                uuid.UUID `json:"id"`
-	Name              string    `json:"name"`
-	Slug              string    `json:"slug"`
-	Timezone          string    `json:"timezone"`
-	IsActive          bool      `json:"is_active"`
-	CreatedAt         time.Time `json:"created_at"`
-	UsersCount        int64     `json:"users_count"`
-	CustomersCount    int64     `json:"customers_count"`
-	AppointmentsCount int64     `json:"appointments_count"`
+	ID                uuid.UUID  `json:"id"`
+	Name              string     `json:"name"`
+	Slug              string     `json:"slug"`
+	Timezone          string     `json:"timezone"`
+	IsActive          bool       `json:"is_active"`
+	CreatedAt         time.Time  `json:"created_at"`
+	OwnerUserID       *uuid.UUID `json:"owner_user_id,omitempty"`
+	OwnerFullName     string     `json:"owner_full_name"`
+	OwnerEmail        string     `json:"owner_email"`
+	SalonPhone        string     `json:"salon_phone,omitempty"`
+	UsersCount        int64      `json:"users_count"`
+	CustomersCount    int64      `json:"customers_count"`
+	PackagesCount     int64      `json:"packages_count"`
+	AppointmentsCount int64      `json:"appointments_count"`
 }
 
 // ListTenants handles GET /api/v1/admin/tenants.
 func (h *Handler) ListTenants(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Pool.Query(r.Context(), `
 		SELECT id, name, slug, timezone, is_active, created_at,
-		       users_count, customers_count, appointments_count
-		FROM sys_admin_list_tenants()
+		       owner_user_id, owner_full_name, owner_email, salon_phone,
+		       users_count, customers_count, packages_count, appointments_count
+		FROM sys_admin_list_tenants_v2()
 	`)
 	if err != nil {
 		if h.logger != nil {
@@ -249,7 +255,8 @@ func (h *Handler) ListTenants(w http.ResponseWriter, r *http.Request) {
 		var t tenantSummaryDTO
 		if err := rows.Scan(
 			&t.ID, &t.Name, &t.Slug, &t.Timezone, &t.IsActive, &t.CreatedAt,
-			&t.UsersCount, &t.CustomersCount, &t.AppointmentsCount,
+			&t.OwnerUserID, &t.OwnerFullName, &t.OwnerEmail, &t.SalonPhone,
+			&t.UsersCount, &t.CustomersCount, &t.PackagesCount, &t.AppointmentsCount,
 		); err != nil {
 			if h.logger != nil {
 				h.logger.Error("admin scan tenant failed", "error", err)
@@ -379,6 +386,359 @@ func (h *Handler) SetTenantStatus(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"tenant_id": tenantID,
 		"is_active": req.IsActive,
+	})
+}
+
+type updateTenantRequest struct {
+	SalonName     string `json:"salon_name"`
+	Slug          string `json:"slug"`
+	Timezone      string `json:"timezone"`
+	OwnerFullName string `json:"owner_full_name"`
+	OwnerEmail    string `json:"owner_email"`
+}
+
+// UpdateTenant handles PATCH /api/v1/admin/tenants/{id}.
+func (h *Handler) UpdateTenant(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz salon ID")
+		return
+	}
+
+	var req updateTenantRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+
+	req.SalonName = strings.TrimSpace(req.SalonName)
+	req.Slug = auth.NormalizeSlug(req.Slug)
+	if req.Slug == "" {
+		req.Slug = auth.NormalizeSlug(req.SalonName)
+	}
+	req.Timezone = strings.TrimSpace(req.Timezone)
+	if req.Timezone == "" {
+		req.Timezone = "Europe/Istanbul"
+	}
+	req.OwnerFullName = strings.TrimSpace(req.OwnerFullName)
+	req.OwnerEmail = strings.ToLower(strings.TrimSpace(req.OwnerEmail))
+
+	if req.SalonName == "" || !slugPattern.MatchString(req.Slug) {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "salon adı ve geçerli salon kodu (slug) gereklidir")
+		return
+	}
+	if req.OwnerEmail != "" && !isStrictEmail(req.OwnerEmail) {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "geçerli bir yetkili e-posta adresi giriniz")
+		return
+	}
+	if _, err := time.LoadLocation(req.Timezone); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "geçersiz saat dilimi (IANA timezone)")
+		return
+	}
+
+	var updated bool
+	if err := h.db.Pool.QueryRow(r.Context(), `
+		SELECT sys_admin_update_tenant($1, $2, $3, $4, $5, $6)
+	`, tenantID, req.SalonName, req.Slug, req.Timezone, req.OwnerFullName, req.OwnerEmail).Scan(&updated); err != nil {
+		if database.IsPgErrorCode(err, "23505") {
+			httpx.WriteError(w, http.StatusConflict, "already_exists", "bu salon kodu veya e-posta başka bir kayıtta kullanılıyor")
+			return
+		}
+		if h.logger != nil {
+			h.logger.Error("admin update tenant failed", "tenant_id", tenantID, "error", err)
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "salon bilgileri güncellenemedi")
+		return
+	}
+	if !updated {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "salon bulunamadı")
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"tenant_id":       tenantID,
+		"salon_name":      req.SalonName,
+		"slug":            req.Slug,
+		"owner_full_name": req.OwnerFullName,
+		"owner_email":     req.OwnerEmail,
+	})
+}
+
+// DeleteTenant handles DELETE /api/v1/admin/tenants/{id} to permanently remove a salon and all its data.
+func (h *Handler) DeleteTenant(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz salon ID")
+		return
+	}
+
+	var deleted bool
+	if err := h.db.Pool.QueryRow(r.Context(), `
+		SELECT sys_admin_delete_tenant($1)
+	`, tenantID).Scan(&deleted); err != nil {
+		if h.logger != nil {
+			h.logger.Error("admin delete tenant failed", "tenant_id", tenantID, "error", err)
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "salon silinemedi")
+		return
+	}
+	if !deleted {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "salon bulunamadı")
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true, "tenant_id": tenantID})
+}
+
+type tenantUserDTO struct {
+	ID        uuid.UUID `json:"id"`
+	TenantID  uuid.UUID `json:"tenant_id"`
+	FullName  string    `json:"full_name"`
+	Email     string    `json:"email"`
+	Role      string    `json:"role"`
+	IsActive  bool      `json:"is_active"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ListTenantUsers handles GET /api/v1/admin/tenants/{id}/users.
+func (h *Handler) ListTenantUsers(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz salon ID")
+		return
+	}
+
+	rows, err := h.db.Pool.Query(r.Context(), `
+		SELECT id, tenant_id, full_name, email, role, is_active, created_at
+		FROM sys_admin_list_tenant_users($1)
+	`, tenantID)
+	if err != nil {
+		if h.logger != nil {
+			h.logger.Error("admin list tenant users failed", "tenant_id", tenantID, "error", err)
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "kullanıcı listesi alınamadı")
+		return
+	}
+	defer rows.Close()
+
+	items := make([]tenantUserDTO, 0)
+	for rows.Next() {
+		var u tenantUserDTO
+		if err := rows.Scan(&u.ID, &u.TenantID, &u.FullName, &u.Email, &u.Role, &u.IsActive, &u.CreatedAt); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "kullanıcı verisi okunamadı")
+			return
+		}
+		items = append(items, u)
+	}
+	if err := rows.Err(); err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "kullanıcı listesi tamamlanamadı")
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type createTenantUserRequest struct {
+	FullName string `json:"full_name"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Role     string `json:"role"`
+}
+
+// CreateTenantUser handles POST /api/v1/admin/tenants/{id}/users.
+func (h *Handler) CreateTenantUser(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz salon ID")
+		return
+	}
+
+	var req createTenantUserRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+
+	req.FullName = strings.TrimSpace(req.FullName)
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	req.Role = strings.TrimSpace(req.Role)
+	if req.Role == "" {
+		req.Role = "reception"
+	}
+	if req.Role != "salon_owner" && req.Role != "reception" && req.Role != "specialist" {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "geçersiz rol (salon_owner, reception, specialist)")
+		return
+	}
+	if req.FullName == "" || !isStrictEmail(req.Email) {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "ad soyad ve geçerli e-posta gereklidir")
+		return
+	}
+	pwHash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+
+	var newID *uuid.UUID
+	if err := h.db.Pool.QueryRow(r.Context(), `
+		SELECT sys_admin_create_tenant_user($1, $2, $3, $4, $5)
+	`, tenantID, req.FullName, req.Email, pwHash, req.Role).Scan(&newID); err != nil {
+		if database.IsPgErrorCode(err, "23505") {
+			httpx.WriteError(w, http.StatusConflict, "already_exists", "bu e-posta bu salonda zaten kayıtlı")
+			return
+		}
+		if h.logger != nil {
+			h.logger.Error("admin create tenant user failed", "tenant_id", tenantID, "error", err)
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "kullanıcı eklenemedi")
+		return
+	}
+	if newID == nil {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "salon bulunamadı")
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
+		"id":        *newID,
+		"tenant_id": tenantID,
+		"full_name": req.FullName,
+		"email":     req.Email,
+		"role":      req.Role,
+		"is_active": true,
+	})
+}
+
+type resetUserPasswordRequest struct {
+	Password string `json:"password"`
+}
+
+// ResetUserPassword handles POST /api/v1/admin/tenants/{id}/users/{userId}/reset-password.
+func (h *Handler) ResetUserPassword(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz salon ID")
+		return
+	}
+	userID, err := uuid.Parse(chi.URLParam(r, "userId"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz kullanıcı ID")
+		return
+	}
+
+	var req resetUserPasswordRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+	pwHash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+
+	var updated bool
+	if err := h.db.Pool.QueryRow(r.Context(), `
+		SELECT sys_admin_reset_user_password($1, $2, $3)
+	`, tenantID, userID, pwHash).Scan(&updated); err != nil {
+		if h.logger != nil {
+			h.logger.Error("admin reset user password failed", "tenant_id", tenantID, "user_id", userID, "error", err)
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "şifre sıfırlanamadı")
+		return
+	}
+	if !updated {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "kullanıcı bulunamadı")
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"reset":     true,
+		"tenant_id": tenantID,
+		"user_id":   userID,
+	})
+}
+
+type setUserStatusRequest struct {
+	IsActive bool `json:"is_active"`
+}
+
+// SetUserStatus handles PATCH /api/v1/admin/tenants/{id}/users/{userId}/status.
+func (h *Handler) SetUserStatus(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz salon ID")
+		return
+	}
+	userID, err := uuid.Parse(chi.URLParam(r, "userId"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz kullanıcı ID")
+		return
+	}
+
+	var req setUserStatusRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+
+	var updated bool
+	if err := h.db.Pool.QueryRow(r.Context(), `
+		SELECT sys_admin_set_user_active($1, $2, $3)
+	`, tenantID, userID, req.IsActive).Scan(&updated); err != nil {
+		if h.logger != nil {
+			h.logger.Error("admin set user status failed", "tenant_id", tenantID, "user_id", userID, "error", err)
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "kullanıcı durumu güncellenemedi")
+		return
+	}
+	if !updated {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "kullanıcı bulunamadı")
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"tenant_id": tenantID,
+		"user_id":   userID,
+		"is_active": req.IsActive,
+	})
+}
+
+// DeleteTenantUser handles DELETE /api/v1/admin/tenants/{id}/users/{userId}.
+func (h *Handler) DeleteTenantUser(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz salon ID")
+		return
+	}
+	userID, err := uuid.Parse(chi.URLParam(r, "userId"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz kullanıcı ID")
+		return
+	}
+
+	var deleted bool
+	if err := h.db.Pool.QueryRow(r.Context(), `
+		SELECT sys_admin_delete_tenant_user($1, $2)
+	`, tenantID, userID).Scan(&deleted); err != nil {
+		if strings.Contains(err.Error(), "cannot_delete_last_owner") {
+			httpx.WriteError(w, http.StatusConflict, "last_owner", "salonun son yöneticisi silinemez")
+			return
+		}
+		if h.logger != nil {
+			h.logger.Error("admin delete tenant user failed", "tenant_id", tenantID, "user_id", userID, "error", err)
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "kullanıcı silinemedi")
+		return
+	}
+	if !deleted {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "kullanıcı bulunamadı")
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"deleted":   true,
+		"tenant_id": tenantID,
+		"user_id":   userID,
 	})
 }
 
