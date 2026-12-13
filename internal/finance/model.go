@@ -203,6 +203,43 @@ func AllocatePaymentToInstallments(paymentAmount float64, open []Installment) []
 	return allocs
 }
 
+// RollbackPaymentFromInstallments reverses a payment/refund amount LIFO across installments
+// that currently have paid_amount > 0 (caller passes installments ordered newest/last first).
+func RollbackPaymentFromInstallments(amount float64, paidInstsDesc []Installment) []InstallmentAllocation {
+	leftCents := toCents(amount)
+	if leftCents <= 0 {
+		return nil
+	}
+	allocs := make([]InstallmentAllocation, 0, len(paidInstsDesc))
+	for _, inst := range paidInstsDesc {
+		if leftCents <= 0 {
+			break
+		}
+		paidCents := toCents(inst.PaidAmount)
+		if paidCents <= 0 {
+			continue
+		}
+		reduce := paidCents
+		if leftCents < reduce {
+			reduce = leftCents
+		}
+		newPaidCents := paidCents - reduce
+		status := "pending"
+		if newPaidCents >= toCents(inst.Amount) {
+			status = "paid"
+		} else if newPaidCents > 0 {
+			status = "partial"
+		}
+		allocs = append(allocs, InstallmentAllocation{
+			InstallmentID: inst.ID,
+			NewPaidAmount: fromCents(newPaidCents),
+			NewStatus:     status,
+		})
+		leftCents -= reduce
+	}
+	return allocs
+}
+
 // RebalancedInstallment describes the updated amount/status (or deletion) of an
 // open installment after a package price change.
 type RebalancedInstallment struct {
@@ -475,6 +512,13 @@ type PaymentSplitDTO struct {
 	Method    PaymentMethod `json:"method"`
 	Amount    float64       `json:"amount"`
 	Reference string        `json:"reference,omitempty"`
+}
+
+// RefundPaymentInput records a partial or full refund against an existing collection transaction.
+type RefundPaymentInput struct {
+	Amount float64       `json:"amount"`
+	Method PaymentMethod `json:"method"`
+	Note   string        `json:"note,omitempty"`
 }
 
 // PaymentTransactionDTO represents a recorded cash register entry.

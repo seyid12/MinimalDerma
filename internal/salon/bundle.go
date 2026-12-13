@@ -1,6 +1,7 @@
 package salon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -232,104 +233,22 @@ func (h *Handler) UpdateBundle(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		var (
-			recID       uuid.UUID
-			recTotal    float64
-			recPaid     float64
-			recRefunded float64
-		)
+		var recID uuid.UUID
 		recErr := tx.QueryRow(r.Context(), `
-			SELECT id, total_amount::float8, paid_amount::float8, refunded_amount::float8
+			SELECT id
 			FROM receivables
 			WHERE tenant_id = $1 AND status <> 'cancelled'
 			  AND (bundle_id = $2 OR package_id = ANY($3))
 			ORDER BY created_at DESC
 			LIMIT 1
 			FOR UPDATE
-		`, claims.TenantID, bundleID, keptIDs).Scan(&recID, &recTotal, &recPaid, &recRefunded)
+		`, claims.TenantID, bundleID, keptIDs).Scan(&recID)
 		if recErr == nil {
-			if math.Abs(targetTotal-recTotal) > 0.001 {
-				netPaid := math.Max(0, recPaid-recRefunded)
-				instRows, qErr := tx.Query(r.Context(), `
-					SELECT id, installment_no, to_char(due_date, 'YYYY-MM-DD'), amount::float8, paid_amount::float8, status
-					FROM installments
-					WHERE receivable_id = $1 AND tenant_id = $2 AND status IN ('pending', 'partial')
-					ORDER BY due_date ASC, installment_no ASC
-					FOR UPDATE
-				`, recID, claims.TenantID)
-				if qErr != nil {
-					return qErr
-				}
-				var openInsts []finance.Installment
-				for instRows.Next() {
-					var it finance.Installment
-					if sErr := instRows.Scan(&it.ID, &it.InstallmentNo, &it.DueDate, &it.Amount, &it.PaidAmount, &it.Status); sErr != nil {
-						instRows.Close()
-						return sErr
-					}
-					openInsts = append(openInsts, it)
-				}
-				instRows.Close()
-				if err := instRows.Err(); err != nil {
-					return err
-				}
-
-				updates, extraAmt, rErr := finance.RebalanceOpenInstallments(targetTotal, netPaid, openInsts)
-				if rErr != nil {
-					return errors.New("validation:" + rErr.Error())
-				}
-				for _, u := range updates {
-					if u.Delete {
-						if _, err := tx.Exec(r.Context(), `DELETE FROM installments WHERE id = $1 AND tenant_id = $2`, u.InstallmentID, claims.TenantID); err != nil {
-							return err
-						}
-					} else {
-						if _, err := tx.Exec(r.Context(), `
-							UPDATE installments
-							SET amount = $1,
-							    status = $2,
-							    paid_at = CASE WHEN $2 = 'paid' THEN COALESCE(paid_at, NOW()) ELSE NULL END
-							WHERE id = $3 AND tenant_id = $4
-						`, u.NewAmount, u.NewStatus, u.InstallmentID, claims.TenantID); err != nil {
-							return err
-						}
-					}
-				}
-				if extraAmt > 0 {
-					var maxNo int
-					_ = tx.QueryRow(r.Context(), `SELECT COALESCE(MAX(installment_no), 0)::int FROM installments WHERE receivable_id = $1 AND tenant_id = $2`, recID, claims.TenantID).Scan(&maxNo)
-					due := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
-					if _, err := tx.Exec(r.Context(), `
-						INSERT INTO installments (tenant_id, receivable_id, installment_no, due_date, amount, paid_amount, status)
-						VALUES ($1, $2, $3, $4::date, $5, 0, 'pending')
-					`, claims.TenantID, recID, maxNo+1, due, extraAmt); err != nil {
-						return err
-					}
-				}
-
-				recStatus := "open"
-				if targetTotal <= 0.001 || netPaid >= targetTotal-0.001 {
-					recStatus = "paid"
-				} else if netPaid > 0 {
-					recStatus = "partial"
-				}
-				if _, err := tx.Exec(r.Context(), `
-					UPDATE receivables
-					SET total_amount = $1,
-					    status = $2,
-					    bundle_id = $3,
-					    description = CASE WHEN $4 <> '' THEN $4 ELSE description END,
-					    updated_at = NOW()
-					WHERE id = $5 AND tenant_id = $6
-				`, targetTotal, recStatus, bundleID, desc, recID, claims.TenantID); err != nil {
-					return err
-				}
-			} else if desc != "" {
-				_, _ = tx.Exec(r.Context(), `
-					UPDATE receivables
-					SET description = $1, bundle_id = $2, updated_at = NOW()
-					WHERE id = $3 AND tenant_id = $4
-				`, desc, bundleID, recID, claims.TenantID)
+			if err := h.rebalanceReceivableAfterChangeTx(
+				r.Context(), tx, claims.TenantID, claims.UserID, customerID,
+				recID, &bundleID, desc, targetTotal, "Paketten hizmet çıkarılması / güncelleme iadesi",
+			); err != nil {
+				return err
 			}
 		} else if errors.Is(recErr, pgx.ErrNoRows) && targetTotal > 0 {
 			if desc == "" {
@@ -439,4 +358,264 @@ func (h *Handler) DeleteBundle(w http.ResponseWriter, r *http.Request) {
 		"bundle_id": bundleID,
 		"count":     deletedCount,
 	})
+}
+
+// rebalanceReceivableAfterChangeTx keeps receivables, installments, and automatic excess refunds
+// strictly synchronized whenever a package is removed from a bundle or a package/bundle price changes.
+func (h *Handler) rebalanceReceivableAfterChangeTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, actorUserID, customerID, recID uuid.UUID,
+	bundleID *uuid.UUID,
+	desc string,
+	targetTotal float64,
+	refundNote string,
+) error {
+	var (
+		recTotal    float64
+		recPaid     float64
+		recRefunded float64
+	)
+	if err := tx.QueryRow(ctx, `
+		SELECT total_amount::float8, paid_amount::float8, refunded_amount::float8
+		FROM receivables
+		WHERE id = $1 AND tenant_id = $2
+		FOR UPDATE
+	`, recID, tenantID).Scan(&recTotal, &recPaid, &recRefunded); err != nil {
+		return err
+	}
+
+	targetTotal = finance.Round2(math.Max(0, targetTotal))
+	netPaid := finance.Round2(math.Max(0, recPaid-recRefunded))
+
+	// If price didn't change, only refresh description & bundle_id.
+	if math.Abs(targetTotal-recTotal) <= 0.001 {
+		if desc != "" || bundleID != nil {
+			_, err := tx.Exec(ctx, `
+				UPDATE receivables
+				SET description = CASE WHEN $1 <> '' THEN $1 ELSE description END,
+				    bundle_id = COALESCE($2, bundle_id),
+				    updated_at = NOW()
+				WHERE id = $3 AND tenant_id = $4
+			`, desc, bundleID, recID, tenantID)
+			return err
+		}
+		return nil
+	}
+
+	var actorPtr *uuid.UUID
+	if actorUserID != uuid.Nil {
+		actorPtr = &actorUserID
+	}
+	if strings.TrimSpace(refundNote) == "" {
+		refundNote = "Paket güncelleme iadesi"
+	}
+
+	// Case A: Remaining services cost 0 TL -> refund any netPaid or delete zero-value receivable.
+	if targetTotal <= 0.001 {
+		if netPaid > 0.001 {
+			var refundTxID uuid.UUID
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO payment_transactions (tenant_id, receivable_id, customer_id, tx_type, total_amount, note, created_by)
+				VALUES ($1, $2, $3, 'refund', $4, $5, $6)
+				RETURNING id
+			`, tenantID, recID, customerID, netPaid, refundNote, actorPtr).Scan(&refundTxID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO payment_splits (tenant_id, transaction_id, method, amount, reference)
+				VALUES ($1, $2, 'cash', $3, '')
+			`, tenantID, refundTxID, netPaid); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM installments WHERE receivable_id = $1 AND tenant_id = $2`, recID, tenantID); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `
+				UPDATE receivables
+				SET total_amount = 0,
+				    refunded_amount = paid_amount,
+				    status = 'cancelled',
+				    description = CASE WHEN $1 <> '' THEN $1 ELSE description END,
+				    bundle_id = COALESCE($2, bundle_id),
+				    updated_at = NOW()
+				WHERE id = $3 AND tenant_id = $4
+			`, desc, bundleID, recID, tenantID)
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM payment_transactions WHERE receivable_id = $1 AND tenant_id = $2`, recID, tenantID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM receivables WHERE id = $1 AND tenant_id = $2`, recID, tenantID)
+		return err
+	}
+
+	// Case B: Customer already paid MORE than new targetTotal -> automatically record excess refund & shrink installments.
+	if netPaid > targetTotal+0.001 {
+		excess := finance.Round2(netPaid - targetTotal)
+		var refundTxID uuid.UUID
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO payment_transactions (tenant_id, receivable_id, customer_id, tx_type, total_amount, note, created_by)
+			VALUES ($1, $2, $3, 'refund', $4, $5, $6)
+			RETURNING id
+		`, tenantID, recID, customerID, excess, refundNote, actorPtr).Scan(&refundTxID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO payment_splits (tenant_id, transaction_id, method, amount, reference)
+			VALUES ($1, $2, 'cash', $3, '')
+		`, tenantID, refundTxID, excess); err != nil {
+			return err
+		}
+
+		// Delete completely unpaid installments and trim paid/partial installments LIFO by excess.
+		instRows, qErr := tx.Query(ctx, `
+			SELECT id, amount::float8, paid_amount::float8
+			FROM installments
+			WHERE receivable_id = $1 AND tenant_id = $2
+			ORDER BY due_date DESC, installment_no DESC
+			FOR UPDATE
+		`, recID, tenantID)
+		if qErr != nil {
+			return qErr
+		}
+		type instRow struct {
+			id   uuid.UUID
+			amt  float64
+			paid float64
+		}
+		var allInsts []instRow
+		for instRows.Next() {
+			var it instRow
+			if sErr := instRows.Scan(&it.id, &it.amt, &it.paid); sErr != nil {
+				instRows.Close()
+				return sErr
+			}
+			allInsts = append(allInsts, it)
+		}
+		instRows.Close()
+		if err := instRows.Err(); err != nil {
+			return err
+		}
+
+		leftExcess := excess
+		for _, it := range allInsts {
+			if it.paid <= 0.001 {
+				if _, err := tx.Exec(ctx, `DELETE FROM installments WHERE id = $1 AND tenant_id = $2`, it.id, tenantID); err != nil {
+					return err
+				}
+				continue
+			}
+			newPaid := it.paid
+			if leftExcess > 0.001 {
+				cut := math.Min(leftExcess, newPaid)
+				newPaid = finance.Round2(newPaid - cut)
+				leftExcess = finance.Round2(leftExcess - cut)
+			}
+			if newPaid <= 0.001 {
+				if _, err := tx.Exec(ctx, `DELETE FROM installments WHERE id = $1 AND tenant_id = $2`, it.id, tenantID); err != nil {
+					return err
+				}
+			} else {
+				if _, err := tx.Exec(ctx, `
+					UPDATE installments
+					SET amount = $1,
+					    paid_amount = $1,
+					    status = 'paid',
+					    paid_at = COALESCE(paid_at, NOW())
+					WHERE id = $2 AND tenant_id = $3
+				`, newPaid, it.id, tenantID); err != nil {
+					return err
+				}
+			}
+		}
+
+		newRefunded := finance.Round2(recRefunded + excess)
+		_, err := tx.Exec(ctx, `
+			UPDATE receivables
+			SET total_amount = $1,
+			    refunded_amount = $2,
+			    status = 'paid',
+			    bundle_id = COALESCE($3, bundle_id),
+			    description = CASE WHEN $4 <> '' THEN $4 ELSE description END,
+			    updated_at = NOW()
+			WHERE id = $5 AND tenant_id = $6
+		`, targetTotal, newRefunded, bundleID, desc, recID, tenantID)
+		return err
+	}
+
+	// Case C: Normal case (netPaid <= targetTotal) -> rebalance open installments evenly.
+	instRows, qErr := tx.Query(ctx, `
+		SELECT id, installment_no, to_char(due_date, 'YYYY-MM-DD'), amount::float8, paid_amount::float8, status
+		FROM installments
+		WHERE receivable_id = $1 AND tenant_id = $2 AND status IN ('pending', 'partial')
+		ORDER BY due_date ASC, installment_no ASC
+		FOR UPDATE
+	`, recID, tenantID)
+	if qErr != nil {
+		return qErr
+	}
+	var openInsts []finance.Installment
+	for instRows.Next() {
+		var it finance.Installment
+		if sErr := instRows.Scan(&it.ID, &it.InstallmentNo, &it.DueDate, &it.Amount, &it.PaidAmount, &it.Status); sErr != nil {
+			instRows.Close()
+			return sErr
+		}
+		openInsts = append(openInsts, it)
+	}
+	instRows.Close()
+	if err := instRows.Err(); err != nil {
+		return err
+	}
+
+	updates, extraAmt, rErr := finance.RebalanceOpenInstallments(targetTotal, netPaid, openInsts)
+	if rErr != nil {
+		return errors.New("validation:" + rErr.Error())
+	}
+	for _, u := range updates {
+		if u.Delete {
+			if _, err := tx.Exec(ctx, `DELETE FROM installments WHERE id = $1 AND tenant_id = $2`, u.InstallmentID, tenantID); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.Exec(ctx, `
+				UPDATE installments
+				SET amount = $1,
+				    status = $2,
+				    paid_at = CASE WHEN $2 = 'paid' THEN COALESCE(paid_at, NOW()) ELSE NULL END
+				WHERE id = $3 AND tenant_id = $4
+			`, u.NewAmount, u.NewStatus, u.InstallmentID, tenantID); err != nil {
+				return err
+			}
+		}
+	}
+	if extraAmt > 0 {
+		var maxNo int
+		_ = tx.QueryRow(ctx, `SELECT COALESCE(MAX(installment_no), 0)::int FROM installments WHERE receivable_id = $1 AND tenant_id = $2`, recID, tenantID).Scan(&maxNo)
+		due := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO installments (tenant_id, receivable_id, installment_no, due_date, amount, paid_amount, status)
+			VALUES ($1, $2, $3, $4::date, $5, 0, 'pending')
+		`, tenantID, recID, maxNo+1, due, extraAmt); err != nil {
+			return err
+		}
+	}
+
+	recStatus := "open"
+	if targetTotal <= 0.001 || netPaid >= targetTotal-0.001 {
+		recStatus = "paid"
+	} else if netPaid > 0.001 {
+		recStatus = "partial"
+	}
+	_, err := tx.Exec(ctx, `
+		UPDATE receivables
+		SET total_amount = $1,
+		    status = $2,
+		    bundle_id = COALESCE($3, bundle_id),
+		    description = CASE WHEN $4 <> '' THEN $4 ELSE description END,
+		    updated_at = NOW()
+		WHERE id = $5 AND tenant_id = $6
+	`, targetTotal, recStatus, bundleID, desc, recID, tenantID)
+	return err
 }

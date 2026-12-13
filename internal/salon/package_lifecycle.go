@@ -961,95 +961,22 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		var (
-			recID       uuid.UUID
-			recTotal    float64
-			recPaid     float64
-			recRefunded float64
-		)
+		var recID uuid.UUID
 		recErr := tx.QueryRow(r.Context(), `
-			SELECT id, total_amount::float8, paid_amount::float8, refunded_amount::float8
+			SELECT id
 			FROM receivables
 			WHERE tenant_id = $2 AND status <> 'cancelled'
 			  AND (package_id = $1 OR ($3::uuid IS NOT NULL AND bundle_id = $3))
 			ORDER BY created_at DESC
 			LIMIT 1
 			FOR UPDATE
-		`, pkgID, claims.TenantID, curBundleID).Scan(&recID, &recTotal, &recPaid, &recRefunded)
+		`, pkgID, claims.TenantID, curBundleID).Scan(&recID)
 		if recErr == nil {
-			if req.PackagePrice != nil && math.Abs(targetTotal-recTotal) > 0.001 {
-				netPaid := math.Max(0, recPaid-recRefunded)
-				rows, qErr := tx.Query(r.Context(), `
-					SELECT id, installment_no, to_char(due_date, 'YYYY-MM-DD'), amount::float8, paid_amount::float8, status
-					FROM installments
-					WHERE receivable_id = $1 AND tenant_id = $2 AND status IN ('pending', 'partial')
-					ORDER BY due_date ASC, installment_no ASC
-					FOR UPDATE
-				`, recID, claims.TenantID)
-				if qErr != nil {
-					return qErr
-				}
-				var openInsts []finance.Installment
-				for rows.Next() {
-					var it finance.Installment
-					if sErr := rows.Scan(&it.ID, &it.InstallmentNo, &it.DueDate, &it.Amount, &it.PaidAmount, &it.Status); sErr != nil {
-						rows.Close()
-						return sErr
-					}
-					openInsts = append(openInsts, it)
-				}
-				rows.Close()
-				if err := rows.Err(); err != nil {
-					return err
-				}
-
-				updates, extraAmt, rErr := finance.RebalanceOpenInstallments(targetTotal, netPaid, openInsts)
-				if rErr != nil {
-					return errors.New("validation:" + rErr.Error())
-				}
-				for _, u := range updates {
-					if u.Delete {
-						if _, err := tx.Exec(r.Context(), `DELETE FROM installments WHERE id = $1 AND tenant_id = $2`, u.InstallmentID, claims.TenantID); err != nil {
-							return err
-						}
-					} else {
-						if _, err := tx.Exec(r.Context(), `
-							UPDATE installments
-							SET amount = $1,
-							    status = $2,
-							    paid_at = CASE WHEN $2 = 'paid' THEN COALESCE(paid_at, NOW()) ELSE NULL END
-							WHERE id = $3 AND tenant_id = $4
-						`, u.NewAmount, u.NewStatus, u.InstallmentID, claims.TenantID); err != nil {
-							return err
-						}
-					}
-				}
-				if extraAmt > 0 {
-					var maxNo int
-					_ = tx.QueryRow(r.Context(), `SELECT COALESCE(MAX(installment_no), 0)::int FROM installments WHERE receivable_id = $1 AND tenant_id = $2`, recID, claims.TenantID).Scan(&maxNo)
-					due := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
-					if _, err := tx.Exec(r.Context(), `
-						INSERT INTO installments (tenant_id, receivable_id, installment_no, due_date, amount, paid_amount, status)
-						VALUES ($1, $2, $3, $4::date, $5, 0, 'pending')
-					`, claims.TenantID, recID, maxNo+1, due, extraAmt); err != nil {
-						return err
-					}
-				}
-
-				recStatus := "open"
-				if targetTotal <= 0.001 || netPaid >= targetTotal-0.001 {
-					recStatus = "paid"
-				} else if netPaid > 0 {
-					recStatus = "partial"
-				}
-				if _, err := tx.Exec(r.Context(), `
-					UPDATE receivables
-					SET total_amount = $1,
-					    status = $2,
-					    description = CASE WHEN $3 <> '' THEN $3 ELSE description END,
-					    updated_at = NOW()
-					WHERE id = $4 AND tenant_id = $5
-				`, finance.Round2(targetTotal), recStatus, desc, recID, claims.TenantID); err != nil {
+			if req.PackagePrice != nil {
+				if err := h.rebalanceReceivableAfterChangeTx(
+					r.Context(), tx, claims.TenantID, claims.UserID, updated.CustomerID,
+					recID, curBundleID, desc, targetTotal, "Paket ücreti güncelleme iadesi",
+				); err != nil {
 					return err
 				}
 			} else if desc != "" {

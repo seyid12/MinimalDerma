@@ -399,6 +399,50 @@ func (h *Handler) DeletePaymentReceipt(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": txID})
 }
 
+// DeletePayment handles DELETE /api/v1/finance/payments/{id} (undoes a mistaken payment or refund).
+func (h *Handler) DeletePayment(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+	txID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "invalid payment id")
+		return
+	}
+	if err := h.svc.DeletePayment(r.Context(), claims.TenantID, txID); err != nil {
+		h.writeError(w, claims.TenantID, "delete payment", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": txID})
+}
+
+// RefundPayment handles POST /api/v1/finance/payments/{id}/refund (records partial or full refund).
+func (h *Handler) RefundPayment(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+	txID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "invalid payment id")
+		return
+	}
+	var req RefundPaymentInput
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+	dto, err := h.svc.RefundPayment(r.Context(), claims.TenantID, claims.UserID, txID, req)
+	if err != nil {
+		h.writeError(w, claims.TenantID, "refund payment", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, dto)
+}
+
 func (h *Handler) writeError(w http.ResponseWriter, tenantID uuid.UUID, op string, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):

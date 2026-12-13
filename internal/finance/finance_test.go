@@ -103,3 +103,25 @@ func TestCalculatePackageSettlement_RefundAndOffset(t *testing.T) {
 		t.Fatalf("Case 4 full refund mismatch: %+v", res)
 	}
 }
+
+func TestRollbackPaymentFromInstallments_LIFO(t *testing.T) {
+	id1, id2, id3 := uuid.New(), uuid.New(), uuid.New()
+	// Passed in reverse order (latest paid installment first)
+	paidDesc := []Installment{
+		{ID: id3, Amount: 1000, PaidAmount: 500, Status: "partial"},
+		{ID: id2, Amount: 1000, PaidAmount: 1000, Status: "paid"},
+		{ID: id1, Amount: 1000, PaidAmount: 1000, Status: "paid"},
+	}
+
+	// Roll back 1200 -> id3 goes 500->0 (pending), id2 goes 1000->300 (partial), id1 untouched
+	allocs := RollbackPaymentFromInstallments(1200, paidDesc)
+	if len(allocs) != 2 {
+		t.Fatalf("expected 2 rolled-back installments, got %+v", allocs)
+	}
+	if allocs[0].InstallmentID != id3 || allocs[0].NewPaidAmount != 0 || allocs[0].NewStatus != "pending" {
+		t.Fatalf("unexpected rollback on id3: %+v", allocs[0])
+	}
+	if allocs[1].InstallmentID != id2 || allocs[1].NewPaidAmount != 300 || allocs[1].NewStatus != "partial" {
+		t.Fatalf("unexpected rollback on id2: %+v", allocs[1])
+	}
+}

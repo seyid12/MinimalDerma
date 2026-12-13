@@ -428,6 +428,48 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  $('#undo-payment-btn').addEventListener('click', async () => {
+    const txId = $('#refund-pay-tx-id').value;
+    if (!txId) return;
+    if (!window.confirm('Bu ödemeyi tamamen geri alıp (silip) ilgili taksiti tekrar açık hale getirmek istediğinize emin misiniz?')) return;
+    try {
+      await api(`/api/v1/finance/payments/${txId}`, { method: 'DELETE' });
+      $('#refund-payment-modal').classList.add('hidden');
+      await loadAllData();
+      if (state.selectedCustomerId) {
+        await syncCustomerContractsAndConsents(state.selectedCustomerId);
+        await renderCustomerDetail(state.selectedCustomerId);
+      }
+      showToast('Ödeme geri alındı ve taksit tekrar açıldı.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#refund-payment-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const txId = $('#refund-pay-tx-id').value;
+    const amount = Number($('#refund-pay-amount').value || 0);
+    const method = $('#refund-pay-method').value || 'cash';
+    const note = $('#refund-pay-note').value.trim();
+    if (!txId || amount <= 0) return;
+    try {
+      await api(`/api/v1/finance/payments/${txId}/refund`, {
+        method: 'POST',
+        body: JSON.stringify({ amount, method, note }),
+      });
+      $('#refund-payment-modal').classList.add('hidden');
+      await loadAllData();
+      if (state.selectedCustomerId) {
+        await syncCustomerContractsAndConsents(state.selectedCustomerId);
+        await renderCustomerDetail(state.selectedCustomerId);
+      }
+      showToast(`${formatMoney(amount)} iade kaydedildi ve taksitler güncellendi.`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
   $('#service-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -984,6 +1026,21 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } else if (action === 'open-pay') {
       openPayModal(el.dataset.recId, el.dataset.amount, el.dataset.label, el.dataset.recRem);
+    } else if (action === 'open-refund-payment') {
+      openRefundPaymentModal(el.dataset.id);
+    } else if (action === 'undo-payment') {
+      if (!window.confirm('Bu iade kaydını silip geri almak istediğinize emin misiniz?')) return;
+      try {
+        await api(`/api/v1/finance/payments/${el.dataset.id}`, { method: 'DELETE' });
+        await loadAllData();
+        if (state.selectedCustomerId) {
+          await syncCustomerContractsAndConsents(state.selectedCustomerId);
+          await renderCustomerDetail(state.selectedCustomerId);
+        }
+        showToast('İade kaydı geri alındı.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     } else if (action === 'print-makbuz') {
       openPaymentMakbuz(el.dataset.id);
     } else if (action === 'view-receipt') {

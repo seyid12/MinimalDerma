@@ -1605,9 +1605,10 @@ func (h *Handler) DeletePackage(w http.ResponseWriter, r *http.Request) {
 	var affected int64
 	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
 		var bundleID *uuid.UUID
+		var custID uuid.UUID
 		if err := tx.QueryRow(r.Context(), `
-			SELECT bundle_id FROM packages WHERE id = $1 AND tenant_id = $2 FOR UPDATE
-		`, pkgID, claims.TenantID).Scan(&bundleID); err != nil {
+			SELECT bundle_id, customer_id FROM packages WHERE id = $1 AND tenant_id = $2 FOR UPDATE
+		`, pkgID, claims.TenantID).Scan(&bundleID, &custID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
@@ -1615,7 +1616,7 @@ func (h *Handler) DeletePackage(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// If this package is part of a multi-service bundle and other sibling packages remain,
-		// detach the shared receivable from pkgID (repoint to a remaining sibling) and update its description.
+		// detach the shared receivable from pkgID (repoint to a remaining sibling) and rebalance its installments.
 		var remainingSibling uuid.UUID
 		if bundleID != nil {
 			_ = tx.QueryRow(r.Context(), `
@@ -1667,14 +1668,26 @@ func (h *Handler) DeletePackage(w http.ResponseWriter, r *http.Request) {
 
 		if remainingSibling != uuid.Nil && bundleID != nil {
 			newDesc, newTotal, bErr := h.summarizeBundleTx(r.Context(), tx, claims.TenantID, *bundleID)
-			if bErr == nil {
-				_, _ = tx.Exec(r.Context(), `
-					UPDATE receivables
-					SET description = CASE WHEN $1 <> '' THEN $1 ELSE description END,
-					    total_amount = GREATEST(total_amount - GREATEST(total_amount - $2, 0), paid_amount - refunded_amount),
-					    updated_at = NOW()
-					WHERE tenant_id = $3 AND bundle_id = $4 AND status <> 'cancelled'
-				`, newDesc, newTotal, claims.TenantID, *bundleID)
+			if bErr != nil {
+				return bErr
+			}
+			var recID uuid.UUID
+			recErr := tx.QueryRow(r.Context(), `
+				SELECT id
+				FROM receivables
+				WHERE tenant_id = $1 AND status <> 'cancelled'
+				  AND (bundle_id = $2 OR package_id = $3)
+				ORDER BY created_at DESC
+				LIMIT 1
+				FOR UPDATE
+			`, claims.TenantID, *bundleID, remainingSibling).Scan(&recID)
+			if recErr == nil {
+				if err := h.rebalanceReceivableAfterChangeTx(
+					r.Context(), tx, claims.TenantID, claims.UserID, custID,
+					recID, bundleID, newDesc, newTotal, "Paketten hizmet çıkarılması iadesi",
+				); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

@@ -295,14 +295,20 @@ async function renderCustomerDetail(customerId) {
           <div class="inst-row">
             <div>
               <strong>${isRefund ? '-' : '+'}${formatMoney(tx.total_amount)}</strong>
+              ${isRefund ? '<span class="badge cancelled" style="margin-left:6px;">İade</span>' : ''}
               <span class="badge neutral" style="margin-left:6px;">${escapeHTML(methods)}</span>
               <div class="muted small">${escapeHTML(dt)}${tx.note ? ' • ' + escapeHTML(tx.note) : ''}</div>
             </div>
             <div class="pill-row">
-              <button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(tx.id)}">Makbuz</button>
-              ${tx.has_receipt
-                ? `<button type="button" class="btn xs primary" data-action="view-receipt" data-id="${escapeHTML(tx.id)}">Dekont</button>`
-                : `<button type="button" class="btn xs ghost" data-action="attach-receipt" data-id="${escapeHTML(tx.id)}">+ Dekont</button>`}
+              ${!isRefund ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(tx.id)}">Makbuz</button>` : ''}
+              ${!isRefund
+                ? (tx.has_receipt
+                  ? `<button type="button" class="btn xs primary" data-action="view-receipt" data-id="${escapeHTML(tx.id)}">Dekont</button>`
+                  : `<button type="button" class="btn xs ghost" data-action="attach-receipt" data-id="${escapeHTML(tx.id)}">+ Dekont</button>`)
+                : ''}
+              ${!isRefund
+                ? `<button type="button" class="btn xs danger-outline" data-action="open-refund-payment" data-id="${escapeHTML(tx.id)}">İade / Geri Al</button>`
+                : `<button type="button" class="btn xs danger-outline" data-action="undo-payment" data-id="${escapeHTML(tx.id)}">İadeyi Sil</button>`}
             </div>
           </div>`;
       }).join('')

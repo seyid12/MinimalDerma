@@ -723,6 +723,29 @@ function openEditInstallmentModal(instId, dueDate, amount, label) {
   $('#edit-installment-modal').classList.remove('hidden');
 }
 
+function openRefundPaymentModal(txId) {
+  const tx = state.customerTransactions.find((t) => t.id === txId);
+  if (!tx) return;
+  const rec = state.receivables.find((r) => r.id === tx.receivable_id);
+  const recNetPaid = rec
+    ? Math.max(0, Math.round((Number(rec.paid_amount || 0) - Number(rec.refunded_amount || 0)) * 100) / 100)
+    : Number(tx.total_amount || 0);
+  const maxRefund = Math.min(Number(tx.total_amount || 0), recNetPaid);
+  const dt = new Date(tx.created_at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+  const firstMethod = (Array.isArray(tx.splits) && tx.splits[0] && tx.splits[0].method) || 'cash';
+  const methods = (tx.splits || []).map((sp) => METHOD_LABELS[sp.method] || sp.method).join(' + ') || 'Ödeme';
+
+  $('#refund-pay-tx-id').value = tx.id;
+  $('#refund-pay-info').textContent = `+${formatMoney(tx.total_amount)} • ${methods} • ${dt}${tx.note ? ' • ' + tx.note : ''}`;
+  const amtEl = $('#refund-pay-amount');
+  amtEl.value = (maxRefund > 0 ? maxRefund : Number(tx.total_amount || 0)).toFixed(2);
+  amtEl.max = String(maxRefund > 0 ? maxRefund : Number(tx.total_amount || 0));
+  const methodEl = $('#refund-pay-method');
+  methodEl.value = ['cash', 'credit_card', 'bank_transfer'].includes(firstMethod) ? firstMethod : 'cash';
+  $('#refund-pay-note').value = '';
+  $('#refund-payment-modal').classList.remove('hidden');
+}
+
 function openEditCustomerModal() {
   const c = state.customers.find((x) => x.id === state.selectedCustomerId);
   if (!c) return;

@@ -372,6 +372,8 @@ func buildRouter(
 				r.Patch("/finance/installments/{id}", financeHandler.UpdateInstallment)
 				r.Delete("/finance/installments/{id}", financeHandler.DeleteInstallment)
 				r.Post("/finance/payments", financeHandler.RecordPayment)
+				r.Delete("/finance/payments/{id}", financeHandler.DeletePayment)
+				r.Post("/finance/payments/{id}/refund", financeHandler.RefundPayment)
 				r.Get("/finance/payments/{id}/receipt", financeHandler.GetPaymentReceipt)
 				r.Put("/finance/payments/{id}/receipt", financeHandler.PutPaymentReceipt)
 				r.Delete("/finance/payments/{id}/receipt", financeHandler.DeletePaymentReceipt)

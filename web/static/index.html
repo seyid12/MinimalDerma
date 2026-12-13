@@ -786,6 +786,43 @@
     </div>
   </div>
 
+  <!-- MODAL 12: REFUND / UNDO PAYMENT -->
+  <div id="refund-payment-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Ödeme İadesi / Geri Alma</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="refund-payment-modal">Kapat</button>
+      </div>
+      <p id="refund-pay-info" class="muted small" style="margin-top:0;"></p>
+
+      <div class="settle-banner even" style="margin-bottom:14px;">
+        <div class="small" style="margin-bottom:8px;"><strong>Yanlışlıkla mı ödeme aldınız?</strong> Ödeme kaydını tamamen silip ilgili taksiti tekrar açık hale getirebilirsiniz.</div>
+        <button type="button" id="undo-payment-btn" class="btn xs danger-outline">Ödemeyi Tamamen Geri Al (Sil)</button>
+      </div>
+
+      <form id="refund-payment-form" class="form-stack">
+        <input type="hidden" id="refund-pay-tx-id" />
+        <div class="small" style="font-weight:600;">veya Müşteriye Kayıtlı İade Yap (Kısmi / Tam):</div>
+        <div class="grid-2">
+          <label>İade Tutarı (₺)
+            <input id="refund-pay-amount" type="number" min="0.01" step="0.01" required />
+          </label>
+          <label>İade Yöntemi
+            <select id="refund-pay-method">
+              <option value="cash">Nakit</option>
+              <option value="credit_card">Kredi Kartı</option>
+              <option value="bank_transfer">Havale / EFT</option>
+            </select>
+          </label>
+        </div>
+        <label>İade Notu (opsiyonel)
+          <input id="refund-pay-note" placeholder="Örn: Paket iptali / fazla tahsilat iadesi" />
+        </label>
+        <button class="btn primary full" type="submit">İade Kaydet</button>
+      </form>
+    </div>
+  </div>
+
   <script src="/forms.js"></script>
   <script src="/js/core.js"></script>
   <script src="/js/views.js"></script>
