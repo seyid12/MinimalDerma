@@ -15,6 +15,18 @@ func TestClassifyAuditRoute(t *testing.T) {
 	if !ok || spec.Severity != "critical" || spec.Action != "session.update" {
 		t.Fatalf("unexpected spec for session update: ok=%v spec=%+v", ok, spec)
 	}
+	spec, ok = classifyAuditRoute(http.MethodPatch, "/api/v1/packages/{id}/next-session")
+	if !ok || spec.Severity != "normal" || spec.Action != "session.schedule" {
+		t.Fatalf("unexpected spec for next-session schedule: ok=%v spec=%+v", ok, spec)
+	}
+	summary, sev := buildAuditSummary(spec, "Ayşe Yılmaz • Lazer", map[string]any{
+		"next_session_date":       "2026-12-20",
+		"next_session_time":       "14:30",
+		"next_session_staff_name": "Elif Hanım",
+	})
+	if sev != "normal" || !strings.Contains(summary, "2026-12-20 14:30") || !strings.Contains(summary, "Elif Hanım") {
+		t.Fatalf("unexpected next-session audit summary: sev=%s summary=%s", sev, summary)
+	}
 	if _, ok := classifyAuditRoute(http.MethodGet, "/api/v1/customers"); ok {
 		t.Fatalf("GET routes must not be classified as audit mutations")
 	}

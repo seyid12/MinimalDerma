@@ -1276,3 +1276,115 @@ func (h *Handler) UpdateCustomerSession(w http.ResponseWriter, r *http.Request) 
 
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"updated": true, "id": eventID})
 }
+
+type scheduleNextSessionRequest struct {
+	NextSessionStaffName *string `json:"next_session_staff_name"`
+	NextSessionDate      *string `json:"next_session_date"`
+	NextSessionTime      *string `json:"next_session_time"`
+	NextSessionNote      *string `json:"next_session_note"`
+}
+
+// ScheduleNextSession handles PATCH /api/v1/packages/{id}/next-session.
+// Accessible to salon_owner, reception, AND specialist so specialists can schedule
+// the next session date/time/specialist/note without being able to edit package pricing or totals.
+func (h *Handler) ScheduleNextSession(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+	pkgID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "geçersiz paket ID")
+		return
+	}
+	var req scheduleNextSessionRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+
+	var updated packageDTO
+	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
+		var (
+			curRem       int
+			curNextStaff string
+			curNextDate  *string
+			curNextTime  string
+			curNextNote  string
+		)
+		if err := tx.QueryRow(r.Context(), `
+			SELECT remaining_sessions, next_session_staff_name, to_char(next_session_date, 'YYYY-MM-DD'), next_session_time, next_session_note
+			FROM packages
+			WHERE id = $1 AND tenant_id = $2
+			FOR UPDATE
+		`, pkgID, claims.TenantID).Scan(&curRem, &curNextStaff, &curNextDate, &curNextTime, &curNextNote); err != nil {
+			return err
+		}
+
+		if req.NextSessionStaffName != nil {
+			curNextStaff = strings.TrimSpace(*req.NextSessionStaffName)
+		}
+		if req.NextSessionDate != nil {
+			rawDate := strings.TrimSpace(*req.NextSessionDate)
+			if rawDate == "" {
+				curNextDate = nil
+			} else {
+				parsed, pErr := time.Parse("2006-01-02", rawDate)
+				if pErr != nil {
+					return errors.New("validation:sonraki seans tarihi YYYY-MM-DD formatında olmalıdır")
+				}
+				formatted := parsed.Format("2006-01-02")
+				curNextDate = &formatted
+			}
+		}
+		if req.NextSessionTime != nil {
+			curNextTime = strings.TrimSpace(*req.NextSessionTime)
+		}
+		if req.NextSessionNote != nil {
+			curNextNote = strings.TrimSpace(*req.NextSessionNote)
+		}
+		if curRem == 0 {
+			curNextStaff = ""
+			curNextDate = nil
+			curNextTime = ""
+			curNextNote = ""
+		}
+
+		var rawZonesOut []byte
+		if err := tx.QueryRow(r.Context(), `
+			UPDATE packages
+			SET next_session_staff_name = $1,
+			    next_session_date = $2::date,
+			    next_session_time = $3,
+			    next_session_note = $4
+			WHERE id = $5 AND tenant_id = $6
+			RETURNING id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
+			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name,
+			          to_char(next_session_date, 'YYYY-MM-DD'), next_session_time, next_session_note, created_at
+		`, curNextStaff, curNextDate, curNextTime, curNextNote, pkgID, claims.TenantID).Scan(
+			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID, &updated.SubType, &updated.BundleID,
+			&updated.TotalSessions, &updated.RemainingSessions,
+			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.AssignedStaffName, &updated.NextSessionStaffName,
+			&updated.NextSessionDate, &updated.NextSessionTime, &updated.NextSessionNote, &updated.CreatedAt,
+		); err != nil {
+			return err
+		}
+		updated.ZoneNames = unmarshalZoneNames(rawZonesOut)
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpx.WriteError(w, http.StatusNotFound, "not_found", "paket bulunamadı")
+			return
+		}
+		if strings.HasPrefix(err.Error(), "validation:") {
+			httpx.WriteError(w, http.StatusBadRequest, "validation_error", strings.TrimPrefix(err.Error(), "validation:"))
+			return
+		}
+		h.logger.Error("schedule next session failed", "tenant_id", claims.TenantID, "package_id", pkgID, "error", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "sonraki seans planlanamadı")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, updated)
+}

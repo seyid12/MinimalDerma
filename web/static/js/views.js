@@ -57,6 +57,7 @@ function renderCustomersList() {
   renderDashboardSummary();
   $('#filter-overdue-btn').classList.toggle('active-filter', state.onlyOverdueCustomers);
 
+  const isSpec = isSpecialistRole();
   const list = state.customersPage.items || [];
   const tbody = $('#customers-body');
   tbody.innerHTML = list.length
@@ -75,7 +76,9 @@ function renderCustomersList() {
         const bal = Number(c.remaining_balance || 0);
         let payHTML = '<span class="badge confirmed">Borç Yok</span>';
         let rowCls = '';
-        if (ovCount > 0) {
+        if (isSpec) {
+          payHTML = '<span class="muted small">—</span>';
+        } else if (ovCount > 0) {
           rowCls = 'row-overdue';
           const extra = dtCount > 0 ? ` + ${dtCount} bugün` : '';
           payHTML = `<span class="badge overdue">GECİKMİŞ • ${formatMoney(ovAmt)}</span><div class="muted small">${ovCount} geciken (${maxDays} gün)${extra}</div>`;
@@ -88,7 +91,7 @@ function renderCustomersList() {
 
         return `
           <tr class="row-clickable ${rowCls}" data-action="open-customer" data-id="${escapeHTML(c.id)}">
-            <td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="customers" value="${escapeHTML(c.id)}" /></td>
+            ${isSpec ? '' : `<td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="customers" value="${escapeHTML(c.id)}" /></td>`}
             <td>
               <strong>${escapeHTML(c.full_name)}</strong>
               ${c.is_blacklisted ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML(c.blacklist_reason || 'Kara Liste') + '">Kara Liste</span>' : ''}
@@ -101,7 +104,7 @@ function renderCustomersList() {
             </td>
           </tr>`;
       }).join('')
-    : `<tr><td colspan="5" class="muted" style="text-align:center;padding:32px;">${state.onlyOverdueCustomers ? 'Geciken veya bugün vadeli taksiti olan müşteri bulunmuyor.' : (state.searchQuery.trim() ? 'Aramanızla eşleşen müşteri bulunamadı.' : 'Henüz müşteri eklenmemiş. Sağ üstten "+ Yeni Müşteri" ekleyebilirsiniz.')}</td></tr>`;
+    : `<tr><td colspan="${isSpec ? 4 : 5}" class="muted" style="text-align:center;padding:32px;">${state.onlyOverdueCustomers ? 'Geciken veya bugün vadeli taksiti olan müşteri bulunmuyor.' : (state.searchQuery.trim() ? 'Aramanızla eşleşen müşteri bulunamadı.' : 'Henüz müşteri eklenmemiş. Sağ üstten "+ Yeni Müşteri" ekleyebilirsiniz.')}</td></tr>`;
   renderPager('#customers-pager', 'customers', state.customersPage.total, state.customersPage.offset, state.pageSize);
   syncBulkGroupUI('customers');
 }
@@ -280,6 +283,7 @@ function renderPaymentTxRowHTML(tx) {
 }
 
 function renderSessionRowHTML(s, includeBulkCb = true) {
+  const isSpec = isSpecialistRole();
   const dt = new Date(s.performed_at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
   const zTxt = s.zone_names && s.zone_names.length ? ` • ${s.zone_names.join(', ')}` : '';
   const staffBadge = s.staff_name
@@ -288,7 +292,7 @@ function renderSessionRowHTML(s, includeBulkCb = true) {
   return `
     <div class="inst-row">
       <div class="row-check-wrap">
-        ${includeBulkCb ? `<input type="checkbox" class="bulk-cb" data-bulk-item="detail-sessions" value="${escapeHTML(s.id)}" />` : ''}
+        ${includeBulkCb && !isSpec ? `<input type="checkbox" class="bulk-cb" data-bulk-item="detail-sessions" value="${escapeHTML(s.id)}" />` : ''}
         <div>
           <span class="badge neutral">${s.session_no}. Seans / ${s.total_sessions}</span>
           ${staffBadge}
@@ -296,14 +300,16 @@ function renderSessionRowHTML(s, includeBulkCb = true) {
           ${s.note ? `<div class="muted small" style="margin-top:2px;">Not: ${escapeHTML(s.note)}</div>` : ''}
         </div>
       </div>
+      ${isSpec ? '' : `
       <div class="pill-row">
         <button type="button" class="btn xs ghost" data-action="edit-session" data-id="${escapeHTML(s.id)}">Düzenle</button>
         <button type="button" class="btn xs danger-outline" data-action="delete-session" data-id="${escapeHTML(s.id)}">Sil</button>
-      </div>
+      </div>`}
     </div>`;
 }
 
 function renderFormRowHTML(f, includeBulkCb = true) {
+  const isSpec = isSpecialistRole();
   const def = window.SalonForms.getFormDef(f.form_type);
   const dt = new Date(f.updated_at || f.created_at).toLocaleDateString('tr-TR');
   const badge = f.status === 'signed'
@@ -312,16 +318,18 @@ function renderFormRowHTML(f, includeBulkCb = true) {
   return `
     <div class="inst-row">
       <div class="row-check-wrap">
-        ${includeBulkCb ? `<input type="checkbox" class="bulk-cb" data-bulk-item="detail-forms" value="${escapeHTML(f.id)}" />` : ''}
+        ${includeBulkCb && !isSpec ? `<input type="checkbox" class="bulk-cb" data-bulk-item="detail-forms" value="${escapeHTML(f.id)}" />` : ''}
         <div>
           <strong>${escapeHTML(f.title || def.short)}</strong>
           <div class="muted small">${escapeHTML(dt)} ${badge}</div>
         </div>
       </div>
       <div class="pill-row">
-        <button type="button" class="btn xs ghost" data-action="edit-form" data-id="${escapeHTML(f.id)}">Aç</button>
-        <button type="button" class="btn xs primary" data-action="print-form" data-id="${escapeHTML(f.id)}">Yazdır</button>
-        <button type="button" class="btn xs danger-outline" data-action="delete-form" data-id="${escapeHTML(f.id)}">Sil</button>
+        ${isSpec
+          ? `<button type="button" class="btn xs primary" data-action="print-form" data-id="${escapeHTML(f.id)}">Görüntüle / Yazdır</button>`
+          : `<button type="button" class="btn xs ghost" data-action="edit-form" data-id="${escapeHTML(f.id)}">Aç</button>
+             <button type="button" class="btn xs primary" data-action="print-form" data-id="${escapeHTML(f.id)}">Yazdır</button>
+             <button type="button" class="btn xs danger-outline" data-action="delete-form" data-id="${escapeHTML(f.id)}">Sil</button>`}
       </div>
     </div>`;
 }
@@ -571,20 +579,29 @@ function renderGroupedSessionsHTML(sessionsList, pkgGroups, pkgById, svcMap, inc
 }
 
 async function openCustomerDetail(customerId) {
+  if (state.selectedCustomerId !== customerId) {
+    state.detailTab = 'packages';
+  }
   state.selectedCustomerId = customerId;
   activateSection('customer-detail');
   await renderCustomerDetail(customerId);
 }
 
 async function renderCustomerDetail(customerId) {
-  // Load customer profile + ALL customer-scoped packages, receivables, sessions, forms & ledger directly (zero 100-row cap!)
+  const isSpec = isSpecialistRole();
+  // Load customer profile + customer-scoped packages, sessions & forms.
+  // Skip finance receivables & ledger calls for specialist role to prevent 403 Forbidden.
   const [freshCust, pkgRes, recRes, sRes, fRes, lRes] = await Promise.all([
     api(`/api/v1/customers/${customerId}`).catch(() => null),
     api(`/api/v1/packages?customer_id=${customerId}&limit=500`).catch(() => ({ items: [] })),
-    api(`/api/v1/finance/receivables?customer_id=${customerId}&only_open=false&limit=500`).catch(() => ({ items: [] })),
+    isSpec
+      ? Promise.resolve({ items: [] })
+      : api(`/api/v1/finance/receivables?customer_id=${customerId}&only_open=false&limit=500`).catch(() => ({ items: [] })),
     api(`/api/v1/customers/${customerId}/sessions`).catch(() => ({ items: [] })),
     api(`/api/v1/customers/${customerId}/forms`).catch(() => ({ items: [] })),
-    api(`/api/v1/finance/customers/${customerId}/ledger`).catch(() => ({ transactions: [] })),
+    isSpec
+      ? Promise.resolve({ transactions: [] })
+      : api(`/api/v1/finance/customers/${customerId}/ledger`).catch(() => ({ transactions: [] })),
   ]);
 
   const c = freshCust || state.customers.find((x) => x.id === customerId);
@@ -663,8 +680,7 @@ async function renderCustomerDetail(customerId) {
   }
   if (blBtn) {
     blBtn.textContent = c.is_blacklisted ? 'Kara Liste (Aktif)' : 'Kara Liste';
-    blBtn.classList.toggle('danger-outline', Boolean(c.is_blacklisted));
-    blBtn.classList.toggle('ghost', !c.is_blacklisted);
+    blBtn.classList.toggle('danger', Boolean(c.is_blacklisted));
   }
 
   const activeRemSess = activePkgs.reduce((acc, p) => acc + Number(p.remaining_sessions || 0), 0);
@@ -699,10 +715,33 @@ async function renderCustomerDetail(customerId) {
     const nextPlanBadge = !isFrozen && nextPlanParts.length && Number(p.remaining_sessions || 0) > 0
       ? `<span class="badge pending" style="margin-left:6px;">Sonraki Seans: ${escapeHTML(nextPlanParts.join(' • '))}</span>`
       : '';
+    const pkgMenuItems = [];
+    if (!isSpec) {
+      pkgMenuItems.push(`<button type="button" class="action-menu-item" role="menuitem" data-action="edit-package" data-id="${escapeHTML(p.id)}">Düzenle</button>`);
+      if (canUse) {
+        pkgMenuItems.push(`<button type="button" class="action-menu-item" role="menuitem" data-action="open-freeze-package" data-id="${escapeHTML(p.id)}">Dondur</button>`);
+      } else if (isFrozen) {
+        pkgMenuItems.push(`<button type="button" class="action-menu-item" role="menuitem" data-action="unfreeze-package" data-id="${escapeHTML(p.id)}">Aktifleştir</button>`);
+      }
+      if (canTransfer) {
+        pkgMenuItems.push(`<button type="button" class="action-menu-item" role="menuitem" data-action="open-transfer-package" data-id="${escapeHTML(p.id)}">Devret</button>`);
+      }
+      if (canSettle) {
+        pkgMenuItems.push(`<button type="button" class="action-menu-item" role="menuitem" data-action="open-settle-cancel" data-id="${escapeHTML(p.id)}">İptal / Mahsup</button>`);
+      }
+      pkgMenuItems.push('<div class="action-menu-sep"></div>');
+      pkgMenuItems.push(`<button type="button" class="action-menu-item danger" role="menuitem" data-action="delete-package" data-id="${escapeHTML(p.id)}">Sil</button>`);
+    }
+    const pkgMoreMenuHTML = pkgMenuItems.length
+      ? `<div class="action-menu">
+           <button type="button" class="btn xs ghost action-menu-trigger" data-menu-toggle aria-haspopup="menu" aria-expanded="false" title="Paket işlemleri">⋯</button>
+           <div class="action-menu-panel" role="menu">${pkgMenuItems.join('')}</div>
+         </div>`
+      : '';
     return `
       <div class="pkg-card-top">
         <div class="row-check-wrap">
-          <input type="checkbox" class="bulk-cb" data-bulk-item="detail-packages" value="${escapeHTML(p.id)}" />
+          ${isSpec ? '' : `<input type="checkbox" class="bulk-cb" data-bulk-item="detail-packages" value="${escapeHTML(p.id)}" />`}
           <div>
             <strong>${escapeHTML(formatPackageServiceName(p, svcMap))}</strong>
             ${isFrozen ? `<span class="badge frozen" style="margin-left:6px;">Donduruldu</span>` : ''}
@@ -711,21 +750,17 @@ async function renderCustomerDetail(customerId) {
             ${isFrozen && frozenInfoParts.length ? `<div class="muted small">Dondurma: ${escapeHTML(frozenInfoParts.join(' • '))}</div>` : ''}
             ${zonesTxt ? `<div class="muted small">${escapeHTML(zonesTxt)}</div>` : ''}
             ${!isFrozen && p.next_session_note && Number(p.remaining_sessions || 0) > 0 ? `<div class="muted small">Seans Notu: ${escapeHTML(p.next_session_note)}</div>` : ''}
-            <div class="muted small" style="margin-top:2px;">${used} / ${p.total_sessions} seans yapıldı • <strong>${p.remaining_sessions} kalan</strong>${escapeHTML(priceTxt)}</div>
+            <div class="muted small" style="margin-top:2px;">${used} / ${p.total_sessions} seans yapıldı • <strong>${p.remaining_sessions} kalan</strong>${isSpec ? '' : escapeHTML(priceTxt)}</div>
           </div>
         </div>
         <div class="pill-row">
           ${canUse
             ? `<button type="button" class="btn xs accent" data-action="open-use-session" data-id="${escapeHTML(p.id)}">+ Seans İşle</button>
-               <button type="button" class="btn xs ghost" data-action="open-next-staff" data-id="${escapeHTML(p.id)}" title="Bir sonraki seansın tarih, saat ve uzmanını planla">Planla / Uzman</button>
-               <button type="button" class="btn xs ghost" data-action="open-freeze-package" data-id="${escapeHTML(p.id)}" title="Hamilelik, yaz veya sağlık sebebiyle dondur">Dondur</button>`
-            : (isFrozen
+               <button type="button" class="btn xs ghost" data-action="open-next-staff" data-id="${escapeHTML(p.id)}" title="Bir sonraki seansın tarih, saat ve uzmanını planla">Planla</button>`
+            : (isFrozen && !isSpec
               ? `<button type="button" class="btn xs primary" data-action="unfreeze-package" data-id="${escapeHTML(p.id)}">Aktifleştir</button>`
               : doneBadge)}
-          ${canTransfer ? `<button type="button" class="btn xs ghost" data-action="open-transfer-package" data-id="${escapeHTML(p.id)}" title="Kalan seansları başka müşteriye veya hizmete devret">Devret</button>` : ''}
-          ${canSettle ? `<button type="button" class="btn xs ghost" data-action="open-settle-cancel" data-id="${escapeHTML(p.id)}" title="Kullanılan seanslara göre iptal ve iade/mahsup hesapla">İptal / Mahsup</button>` : ''}
-          <button type="button" class="btn xs ghost" data-action="edit-package" data-id="${escapeHTML(p.id)}">Düzenle</button>
-          <button type="button" class="btn xs danger-outline" data-action="delete-package" data-id="${escapeHTML(p.id)}">Sil</button>
+          ${pkgMoreMenuHTML}
         </div>
       </div>
       <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>`;
@@ -747,19 +782,26 @@ async function renderCustomerDetail(customerId) {
           return `<div class="pkg-card">${renderPkgRow(grp.items[0], linkedRec)}${prodFooter}</div>`;
         }
         const hasActiveBundleItem = grp.items.some((p) => p.status === 'active' || p.status === 'frozen');
+        const bundleMenuHTML = isSpec
+          ? ''
+          : `<div class="action-menu">
+               <button type="button" class="btn xs ghost action-menu-trigger" data-menu-toggle aria-haspopup="menu" aria-expanded="false">⋯ Paket İşlemleri</button>
+               <div class="action-menu-panel" role="menu">
+                 <button type="button" class="action-menu-item" role="menuitem" data-action="edit-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Paketi Düzenle</button>
+                 ${hasActiveBundleItem ? `<button type="button" class="action-menu-item" role="menuitem" data-action="open-settle-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Paketi İptal / Mahsup</button>` : ''}
+                 <div class="action-menu-sep"></div>
+                 <button type="button" class="action-menu-item danger" role="menuitem" data-action="delete-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Paketi Sil</button>
+               </div>
+             </div>`;
         return `
           <div class="pkg-card bundle-card">
             <div class="bundle-head">
               <div>
                 <strong>Hizmet Paketi</strong>
                 <span class="badge neutral" style="margin-left:6px;">${grp.items.length} Hizmet</span>
-                ${grp.totalPrice > 0 ? `<span class="muted small" style="margin-left:8px;">Toplam <strong>${formatMoney(grp.totalPrice)}</strong></span>` : ''}
+                ${!isSpec && grp.totalPrice > 0 ? `<span class="muted small" style="margin-left:8px;">Toplam <strong>${formatMoney(grp.totalPrice)}</strong></span>` : ''}
               </div>
-              <div class="pill-row">
-                ${hasActiveBundleItem ? `<button type="button" class="btn xs ghost" data-action="open-settle-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}" title="Tüm hizmet paketini tek seferde iptal edip mahsuplaştır">Paketi İptal / Mahsup</button>` : ''}
-                <button type="button" class="btn xs ghost" data-action="edit-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Paketi Düzenle</button>
-                <button type="button" class="btn xs danger-outline" data-action="delete-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Paketi Sil</button>
-              </div>
+              <div class="pill-row">${bundleMenuHTML}</div>
             </div>
             ${grp.items.map((p) => `<div class="bundle-item-row">${renderPkgRow(p, linkedRec)}</div>`).join('')}
             ${prodFooter}
@@ -897,7 +939,25 @@ async function renderCustomerDetail(customerId) {
   // Rich expandable Archive section inside Customer Detail
   const archCard = $('#detail-archive-card');
   const generalArchivedForms = archivedFormsByGroup.get('general') || [];
-  const hasAnyArchive = archivedPkgGroups.length > 0 || generalArchivedForms.length > 0 || archivedStandaloneProdRecs.length > 0;
+  const hasAnyArchive = !isSpec && (archivedPkgGroups.length > 0 || generalArchivedForms.length > 0 || archivedStandaloneProdRecs.length > 0);
+  state.detailHasArchive = hasAnyArchive;
+
+  // Update Customer Detail sub-tab labels with live counts
+  const tabPkg = $('#detail-tab-packages');
+  if (tabPkg) tabPkg.textContent = `Paketler & Seanslar (${activePkgs.length})`;
+  const tabFin = $('#detail-tab-finance');
+  if (tabFin) {
+    const openInstCount = custInsts.filter((i) => i.status !== 'paid').length;
+    tabFin.textContent = openInstCount > 0 ? `Cari & Ödemeler (${openInstCount} taksit)` : 'Cari & Ödemeler';
+  }
+  const tabFrm = $('#detail-tab-forms');
+  if (tabFrm) tabFrm.textContent = `Formlar & Sözleşmeler (${activeForms.length})`;
+  const tabArc = $('#detail-tab-archive');
+  if (tabArc) {
+    const archTotal = archivedPkgGroups.length + archivedStandaloneProdRecs.length + generalArchivedForms.length;
+    tabArc.textContent = `Arşiv (${archTotal})`;
+    tabArc.classList.toggle('hidden', !hasAnyArchive);
+  }
   if (hasAnyArchive) {
     archCard.classList.remove('hidden');
     const countParts = [];
@@ -1073,6 +1133,12 @@ async function renderCustomerDetail(customerId) {
     archCard.classList.add('hidden');
     $('#detail-archive-list').innerHTML = '';
   }
+  if (typeof setCustomerDetailTab === 'function') {
+    setCustomerDetailTab(state.detailTab || 'packages');
+  }
+  if (typeof applyRoleBasedUI === 'function') {
+    applyRoleBasedUI();
+  }
   ['detail-packages', 'detail-products', 'detail-installments', 'detail-forms', 'detail-sessions'].forEach(syncBulkGroupUI);
 }
 
@@ -1226,8 +1292,9 @@ function renderUpcomingSessionsTab() {
               <td>${staffHTML}</td>
               <td style="text-align:right;">
                 <div class="pill-row" style="justify-content:flex-end;">
+                  ${isSpecialistRole() ? '' : `
                   <button type="button" class="btn xs ghost" data-action="edit-session" data-id="${escapeHTML(it.id)}" data-cust-id="${escapeHTML(it.customer_id)}">Düzenle</button>
-                  <button type="button" class="btn xs danger-outline" data-action="delete-session" data-id="${escapeHTML(it.id)}" data-cust-id="${escapeHTML(it.customer_id)}">Sil</button>
+                  <button type="button" class="btn xs danger-outline" data-action="delete-session" data-id="${escapeHTML(it.id)}" data-cust-id="${escapeHTML(it.customer_id)}">Sil</button>`}
                   <button type="button" class="btn xs ghost" data-action="open-customer" data-id="${escapeHTML(it.customer_id)}">Detay</button>
                 </div>
               </td>

@@ -89,8 +89,26 @@ document.addEventListener('DOMContentLoaded', () => {
         setCashSubTab(state.cashSubTab || 'report');
       } else if (sec === 'archive') {
         loadArchivePage();
+      } else if (sec === 'services') {
+        if (typeof setServicesSubTab === 'function') setServicesSubTab(state.servicesSubTab || 'catalog');
       }
     });
+  });
+
+  document.querySelectorAll('[data-services-subtab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (typeof setServicesSubTab === 'function') setServicesSubTab(btn.dataset.servicesSubtab || 'catalog');
+    });
+  });
+
+  document.querySelectorAll('[data-detail-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (typeof setCustomerDetailTab === 'function') setCustomerDetailTab(btn.dataset.detailTab || 'packages');
+    });
+  });
+
+  $('#detail-header-sale-btn')?.addEventListener('click', () => {
+    if (typeof openSaleModal === 'function') openSaleModal();
   });
 
   let custSearchTimer = null;
@@ -126,6 +144,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   $('#kpi-overdue-card').addEventListener('click', () => {
+    if (isSpecialistRole()) return;
     state.installmentFilter = 'overdue';
     state.installmentsPage.offset = 0;
     activateSection('installments');
@@ -364,8 +383,51 @@ document.addEventListener('DOMContentLoaded', () => {
   initSessionsAndArchiveEvents();
   initSettingsAndComplianceEvents();
 
+  function closeAllActionMenus(exceptMenu = null) {
+    document.querySelectorAll('.action-menu.open').forEach((m) => {
+      if (m !== exceptMenu) {
+        m.classList.remove('open');
+        const tr = m.querySelector('[data-menu-toggle]');
+        if (tr) tr.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  // Global Escape key: close open action menu first, otherwise close topmost open modal.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const openMenus = document.querySelectorAll('.action-menu.open');
+    if (openMenus.length > 0) {
+      closeAllActionMenus();
+      return;
+    }
+    const openModals = Array.from(document.querySelectorAll('.modal-backdrop:not(.hidden)'));
+    if (openModals.length > 0) {
+      openModals[openModals.length - 1].classList.add('hidden');
+    }
+  });
+
   // Global delegated click handler (CSP-strict: zero inline onclicks)
   document.addEventListener('click', async (e) => {
+    const menuToggle = e.target.closest('[data-menu-toggle]');
+    if (menuToggle) {
+      e.preventDefault();
+      e.stopPropagation();
+      const menu = menuToggle.closest('.action-menu');
+      if (menu) {
+        const willOpen = !menu.classList.contains('open');
+        closeAllActionMenus(menu);
+        menu.classList.toggle('open', willOpen);
+        menuToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      }
+      return;
+    }
+    if (!e.target.closest('.action-menu-panel')) {
+      closeAllActionMenus();
+    } else if (e.target.closest('.action-menu-item')) {
+      closeAllActionMenus();
+    }
+
     if (e.target.closest('.bulk-cb-cell, .bulk-cb, [data-bulk-item], [data-bulk-all]')) {
       return;
     }

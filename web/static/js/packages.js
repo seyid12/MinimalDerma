@@ -717,7 +717,8 @@ async function resolveStaffPickerValue(selectSel, manualSel) {
   const custom = String((manual && manual.value) || '').trim();
   if (!custom) return '';
   const exists = (state.staff || []).some((s) => String(s.name || '').trim().toLocaleLowerCase('tr-TR') === custom.toLocaleLowerCase('tr-TR'));
-  if (!exists) {
+  const canCreateResource = !state.user || state.user.role !== 'specialist';
+  if (!exists && canCreateResource) {
     try {
       const created = await api('/api/v1/resources', {
         method: 'POST',

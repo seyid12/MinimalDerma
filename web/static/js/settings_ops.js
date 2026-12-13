@@ -20,18 +20,93 @@ function applyRoleBasedUI() {
   document.querySelector('[data-section="archive"]')?.classList.toggle('hidden', isSpecialist);
   document.querySelector('[data-section="services"]')?.classList.toggle('hidden', isSpecialist);
 
-  // Owner-only cards inside Services/Settings
-  $('#owner-settings-grid')?.classList.toggle('hidden', !isOwner);
+  // Owner-only tabs inside Services & Cash Register
+  $('#services-tab-owner')?.classList.toggle('hidden', !isOwner);
   $('#cash-tab-audit')?.classList.toggle('hidden', !isOwner);
+  if (!isOwner && state.servicesSubTab === 'owner') {
+    setServicesSubTab('catalog');
+  }
 
-  // Customer list & detail write restrictions for specialist
+  // Customers list: hide finance KPI, overdue filter, bulk select & create button for specialist
   $('#open-new-cust-btn')?.classList.toggle('hidden', isSpecialist);
+  $('#kpi-overdue-card')?.classList.toggle('hidden', isSpecialist);
+  $('#filter-overdue-btn')?.classList.toggle('hidden', isSpecialist);
+  document.querySelector('#sec-customers th.bulk-cb-cell')?.classList.toggle('hidden', isSpecialist);
+
+  // Customer detail: hide finance cards, tabs, destructive menu & write buttons for specialist
+  $('#detail-header-sale-btn')?.classList.toggle('hidden', isSpecialist);
+  $('#detail-more-menu')?.classList.toggle('hidden', isSpecialist);
   $('#detail-edit-btn')?.classList.toggle('hidden', isSpecialist);
+  $('#detail-print-btn')?.classList.toggle('hidden', isSpecialist);
   $('#detail-delete-btn')?.classList.toggle('hidden', isSpecialist);
   $('#detail-blacklist-btn')?.classList.toggle('hidden', isSpecialist);
+  $('#detail-blacklist-remove-inline')?.classList.toggle('hidden', isSpecialist);
   $('#detail-anonymize-btn')?.classList.toggle('hidden', !isOwner);
+  $('#detail-kpi-debt-card')?.classList.toggle('hidden', isSpecialist);
+  $('#detail-kpi-overdue-card')?.classList.toggle('hidden', isSpecialist);
+  $('#detail-tab-finance')?.classList.toggle('hidden', isSpecialist);
+  $('#detail-tab-archive')?.classList.toggle('hidden', isSpecialist || !state.detailHasArchive);
   $('#open-sale-modal-btn')?.classList.toggle('hidden', isSpecialist);
   $('#open-product-sale-btn')?.classList.toggle('hidden', isSpecialist);
+  $('#open-form-picker-btn')?.classList.toggle('hidden', isSpecialist);
+  document.querySelectorAll('#sec-customer-detail [data-bulk-all]').forEach((cb) => {
+    cb.classList.toggle('hidden', isSpecialist);
+  });
+  if (isSpecialist && (state.detailTab === 'finance' || state.detailTab === 'archive')) {
+    setCustomerDetailTab('packages');
+  }
+}
+
+function setServicesSubTab(tab) {
+  const isOwner = state.user && state.user.role === 'salon_owner';
+  const valid = ['catalog', 'staff', 'profile', 'owner'];
+  let next = valid.includes(tab) ? tab : 'catalog';
+  if (next === 'owner' && !isOwner) next = 'catalog';
+  state.servicesSubTab = next;
+
+  document.querySelectorAll('[data-services-subtab]').forEach((b) => {
+    b.classList.toggle('active-filter', b.dataset.servicesSubtab === next);
+  });
+  $('#services-pane-catalog')?.classList.toggle('hidden', next !== 'catalog');
+  $('#services-pane-staff')?.classList.toggle('hidden', next !== 'staff');
+  $('#services-pane-profile')?.classList.toggle('hidden', next !== 'profile');
+  $('#services-pane-owner')?.classList.toggle('hidden', next !== 'owner');
+}
+
+function setCustomerDetailTab(tab) {
+  const isSpecialist = isSpecialistRole();
+  const valid = ['packages', 'finance', 'forms', 'archive', 'all'];
+  let next = valid.includes(tab) ? tab : 'packages';
+  if (isSpecialist && (next === 'finance' || next === 'archive')) next = 'packages';
+  if (next === 'archive' && !state.detailHasArchive) next = 'packages';
+  state.detailTab = next;
+
+  document.querySelectorAll('[data-detail-tab]').forEach((b) => {
+    b.classList.toggle('active-filter', b.dataset.detailTab === next);
+  });
+
+  const showAll = next === 'all';
+  const panePkg = $('#detail-pane-packages');
+  const paneFin = $('#detail-pane-finance');
+  const paneFrm = $('#detail-pane-forms');
+  const paneArc = $('#detail-archive-card');
+
+  if (panePkg) panePkg.classList.toggle('hidden', !(showAll || next === 'packages'));
+  if (paneFin) {
+    const showFin = !isSpecialist && (showAll || next === 'finance');
+    paneFin.classList.toggle('hidden', !showFin);
+    paneFin.style.marginTop = showAll ? '18px' : '0';
+  }
+  if (paneFrm) {
+    const showFrm = showAll || next === 'forms';
+    paneFrm.classList.toggle('hidden', !showFrm);
+    paneFrm.style.marginTop = showAll ? '18px' : '0';
+  }
+  if (paneArc) {
+    const showArc = !isSpecialist && state.detailHasArchive && (showAll || next === 'archive');
+    paneArc.classList.toggle('hidden', !showArc);
+    paneArc.style.marginTop = showAll ? '18px' : '0';
+  }
 }
 
 async function loadOwnerSettingsData() {

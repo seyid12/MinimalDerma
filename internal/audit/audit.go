@@ -95,6 +95,7 @@ func classifyAuditRoute(method, pattern string) (routeAuditSpec, bool) {
 		"POST /api/v1/packages/bundles/{bundleId}/settle-cancel": {Action: "bundle.settle_cancel", EntityType: "package", Severity: "critical", Label: "Çoklu hizmet paketi toplu iptal & mahsubu yapıldı", ParamKey: "bundleId"},
 		// Sessions
 		"POST /api/v1/packages/{id}/use-session":               {Action: "session.create", EntityType: "session", Severity: "normal", Label: "Seans işlendi (-1)", ParamKey: "id"},
+		"PATCH /api/v1/packages/{id}/next-session":             {Action: "session.schedule", EntityType: "session", Severity: "normal", Label: "Sonraki seans planlandı", ParamKey: "id"},
 		"PATCH /api/v1/customers/{id}/sessions/{eventId}":      {Action: "session.update", EntityType: "session", Severity: "critical", Label: "Seans kaydı düzenlendi", ParamKey: "eventId"},
 		"DELETE /api/v1/customers/{id}/sessions/{eventId}":     {Action: "session.delete", EntityType: "session", Severity: "critical", Label: "Seans kaydı silindi (+1 seans geri eklendi)", ParamKey: "eventId"},
 		// Customers & Forms
@@ -391,6 +392,18 @@ func buildAuditSummary(spec routeAuditSpec, preSnap string, body map[string]any)
 		case "session.create":
 			if st, ok := body["staff_name"].(string); ok && st != "" {
 				parts = append(parts, "Uzman: "+st)
+			}
+		case "session.schedule":
+			var changes []string
+			if dt, ok := body["next_session_date"].(string); ok && dt != "" {
+				tm, _ := body["next_session_time"].(string)
+				changes = append(changes, strings.TrimSpace("Tarih: "+dt+" "+tm))
+			}
+			if st, ok := body["next_session_staff_name"].(string); ok && st != "" {
+				changes = append(changes, "Uzman: "+st)
+			}
+			if len(changes) > 0 {
+				parts = append(parts, strings.Join(changes, ", "))
 			}
 		}
 	}

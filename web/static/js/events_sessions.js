@@ -49,7 +49,7 @@ function initSessionsAndArchiveEvents() {
         const conflict = await runModalConflictCheck('next-staff');
         if (!confirmSessionConflictIfAny(conflict)) return;
       }
-      await api(`/api/v1/packages/${pkgId}`, {
+      await api(`/api/v1/packages/${pkgId}/next-session`, {
         method: 'PATCH',
         body: JSON.stringify({
           next_session_staff_name: nextStaff,

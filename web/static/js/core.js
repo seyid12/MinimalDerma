@@ -83,8 +83,15 @@ const state = {
   salonProfile: null,
   salonUsers: [],
   whatsappConfig: null,
+  servicesSubTab: 'catalog', // catalog | staff | profile | owner
+  detailTab: 'packages', // packages | finance | forms | archive | all
+  detailHasArchive: false,
   activeFormCtx: null, // { formId, formType, pads }
 };
+
+function isSpecialistRole() {
+  return Boolean(state.user && state.user.role === 'specialist');
+}
 
 try {
   localStorage.removeItem('salon_jwt');

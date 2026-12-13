@@ -183,12 +183,19 @@
             <div id="detail-cust-meta" class="muted small" style="margin-top:4px;">—</div>
           </div>
           <div class="pill-row">
+            <button id="detail-header-sale-btn" class="btn primary" type="button">+ Yeni Satış</button>
             <button id="detail-wa-btn" class="btn wa-btn" type="button" title="Müşteriye WhatsApp mesajı gönder">WhatsApp</button>
-            <button id="detail-edit-btn" class="btn ghost" type="button">Bilgileri Düzenle</button>
-            <button id="detail-print-btn" class="btn ghost" type="button">Rapor Yazdır</button>
-            <button id="detail-blacklist-btn" class="btn ghost" type="button">Kara Liste</button>
-            <button id="detail-anonymize-btn" class="btn danger-outline" type="button" title="KVKK unutulma hakkı: kişisel verileri ve formları siler, mali kayıtları korur">KVKK Anonimleştir</button>
-            <button id="detail-delete-btn" class="btn danger-outline" type="button">Müşteriyi Sil</button>
+            <div id="detail-more-menu" class="action-menu">
+              <button type="button" class="btn ghost action-menu-trigger" data-menu-toggle aria-haspopup="menu" aria-expanded="false">⋯ Diğer</button>
+              <div class="action-menu-panel" role="menu">
+                <button id="detail-edit-btn" class="action-menu-item" type="button" role="menuitem">Bilgileri Düzenle</button>
+                <button id="detail-print-btn" class="action-menu-item" type="button" role="menuitem">Rapor Yazdır</button>
+                <button id="detail-blacklist-btn" class="action-menu-item" type="button" role="menuitem">Kara Liste</button>
+                <div class="action-menu-sep"></div>
+                <button id="detail-anonymize-btn" class="action-menu-item danger" type="button" role="menuitem" title="KVKK unutulma hakkı: kişisel verileri ve formları siler, mali kayıtları korur">KVKK Anonimleştir</button>
+                <button id="detail-delete-btn" class="action-menu-item danger" type="button" role="menuitem">Müşteriyi Sil</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -202,7 +209,7 @@
             <span class="muted small">Kalan Seans</span>
             <strong id="detail-kpi-sessions">0 / 0</strong>
           </div>
-          <div class="kpi-card">
+          <div id="detail-kpi-debt-card" class="kpi-card">
             <span class="muted small">Kalan Toplam Borç</span>
             <strong id="detail-kpi-debt">0 ₺</strong>
           </div>
@@ -212,8 +219,20 @@
           </div>
         </div>
 
-        <div class="two-col">
-          <!-- Left: Packages & 1-Click Session Tracking -->
+        <div id="detail-subtabs-bar" class="toolbar" style="margin-bottom:14px;">
+          <div class="pill-row" style="flex-wrap:wrap;">
+            <button type="button" class="btn ghost active-filter" data-detail-tab="packages" id="detail-tab-packages">Paketler & Seanslar</button>
+            <button type="button" class="btn ghost" data-detail-tab="finance" id="detail-tab-finance">Cari & Ödemeler</button>
+            <button type="button" class="btn ghost" data-detail-tab="forms" id="detail-tab-forms">Formlar & Sözleşmeler</button>
+            <button type="button" class="btn ghost hidden" data-detail-tab="archive" id="detail-tab-archive">Arşiv (0)</button>
+          </div>
+          <div class="pill-row">
+            <button type="button" class="btn xs ghost" data-detail-tab="all" id="detail-tab-all" title="Tüm bölümleri tek sayfada alt alta göster">Tümünü Göster</button>
+          </div>
+        </div>
+
+        <!-- Tab 1: Packages & Session History -->
+        <div id="detail-pane-packages" class="two-col">
           <div class="card">
             <div class="card-header">
               <div class="pill-row">
@@ -228,44 +247,56 @@
             <div id="detail-packages-list" class="stack-list"></div>
           </div>
 
-          <!-- Right: Product Sales card above Installments & Payments card -->
-          <div style="display:flex;flex-direction:column;gap:18px;">
-            <div class="card">
-              <div class="card-header">
-                <div class="pill-row">
-                  <input type="checkbox" class="bulk-cb" data-bulk-all="detail-products" title="Tüm ürün satışlarını seç" />
-                  <h3>Ürün Satışları</h3>
-                </div>
-                <div class="pill-row">
-                  <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-products">Seçilenleri Sil (0)</button>
-                  <button id="open-product-sale-btn" class="btn xs accent" type="button">+ Ürün Sat</button>
-                </div>
+          <div class="card">
+            <div class="card-header">
+              <div class="pill-row">
+                <input type="checkbox" class="bulk-cb" data-bulk-all="detail-sessions" title="Tüm seans kayıtlarını seç" />
+                <h3>Seans Geçmişi</h3>
               </div>
-              <div id="detail-products-list" class="stack-list"></div>
+              <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-sessions">Seçilenleri Sil (0)</button>
             </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div class="pill-row">
-                  <input type="checkbox" class="bulk-cb" data-bulk-all="detail-installments" title="Tüm taksitleri seç" />
-                  <h3>Taksitler & Ödemeler</h3>
-                </div>
-                <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-installments">Seçilenleri Sil (0)</button>
-              </div>
-              <div id="detail-installments-list" class="stack-list"></div>
-              <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-                  <span class="muted small" style="font-weight:600;">Ödeme Geçmişi, Makbuzlar & Dekontlar</span>
-                  <button type="button" id="print-combined-makbuz-btn" class="btn xs ghost hidden">Toplam Makbuz (3× A4)</button>
-                </div>
-                <div id="detail-payments-list" class="stack-list"></div>
-                <input id="attach-receipt-input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" class="hidden" />
-              </div>
-            </div>
+            <div id="detail-sessions-list" class="stack-list"></div>
           </div>
         </div>
 
-        <div class="two-col" style="margin-top:18px;">
+        <!-- Tab 2: Finance, Installments, Payments & Product Sales -->
+        <div id="detail-pane-finance" class="two-col hidden" style="margin-top:18px;">
+          <div class="card">
+            <div class="card-header">
+              <div class="pill-row">
+                <input type="checkbox" class="bulk-cb" data-bulk-all="detail-installments" title="Tüm taksitleri seç" />
+                <h3>Taksitler & Ödemeler</h3>
+              </div>
+              <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-installments">Seçilenleri Sil (0)</button>
+            </div>
+            <div id="detail-installments-list" class="stack-list"></div>
+            <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                <span class="muted small" style="font-weight:600;">Ödeme Geçmişi, Makbuzlar & Dekontlar</span>
+                <button type="button" id="print-combined-makbuz-btn" class="btn xs ghost hidden">Toplam Makbuz (3× A4)</button>
+              </div>
+              <div id="detail-payments-list" class="stack-list"></div>
+              <input id="attach-receipt-input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" class="hidden" />
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="pill-row">
+                <input type="checkbox" class="bulk-cb" data-bulk-all="detail-products" title="Tüm ürün satışlarını seç" />
+                <h3>Ürün Satışları</h3>
+              </div>
+              <div class="pill-row">
+                <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-products">Seçilenleri Sil (0)</button>
+                <button id="open-product-sale-btn" class="btn xs accent" type="button">+ Ürün Sat</button>
+              </div>
+            </div>
+            <div id="detail-products-list" class="stack-list"></div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Forms & Contracts -->
+        <div id="detail-pane-forms" class="hidden" style="margin-top:18px;">
           <div class="card">
             <div class="card-header">
               <div class="pill-row">
@@ -279,19 +310,9 @@
             </div>
             <div id="detail-forms-list" class="stack-list"></div>
           </div>
-
-          <div class="card">
-            <div class="card-header">
-              <div class="pill-row">
-                <input type="checkbox" class="bulk-cb" data-bulk-all="detail-sessions" title="Tüm seans kayıtlarını seç" />
-                <h3>Seans Geçmişi</h3>
-              </div>
-              <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-sessions">Seçilenleri Sil (0)</button>
-            </div>
-            <div id="detail-sessions-list" class="stack-list"></div>
-          </div>
         </div>
 
+        <!-- Tab 4: Archive -->
         <div id="detail-archive-card" class="card hidden" style="margin-top:18px;">
           <div class="card-header">
             <div>
@@ -666,79 +687,74 @@
         </div>
       </section>
 
-      <!-- 3. SERVICES & ZONES (SIMPLE CATALOG) -->
+      <!-- 3. SERVICES, STAFF & SALON SETTINGS -->
       <section id="sec-services" class="panel hidden">
-        <div class="two-col">
-          <div class="card">
-            <div class="card-header">
-              <h3>Hizmetler</h3>
-              <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="services">Seçilenleri Sil (0)</button>
-            </div>
-            <form id="service-form" class="form-stack" style="margin-bottom:18px;">
-              <div class="grid-2">
-                <label>Hizmet Adı
-                  <input name="name" placeholder="Örn: Alexandrite Lazer, Cilt Bakımı, G5 Masajı" required />
-                </label>
-                <label>Kategori
-                  <select name="category">
-                    <option value="laser_epilation">Lazer Epilasyon</option>
-                    <option value="skin_care">Cilt Bakımı</option>
-                    <option value="body_contouring">Bölgesel İncelme</option>
-                    <option value="brow_lash_pmu">Kaş, Kirpik & Kalıcı Makyaj</option>
-                    <option value="nail_care">El, Ayak & Tırnak</option>
-                    <option value="classic_beauty">Diğer Bakımlar</option>
-                  </select>
-                </label>
-              </div>
-              <label>Alt Başlıklar / Çeşitler (Opsiyonel, virgülle ayırın)
-                <input name="sub_types" placeholder="Örn: Klasik, Medikal, Hydrafacial, Dermapen" />
-              </label>
-              <label class="inline-check">
-                <input type="checkbox" name="supports_zones" checked />
-                Bölge seçimi desteklesin (Lazer vb.)
-              </label>
-              <button class="btn primary" type="submit">Hizmet Ekle</button>
-            </form>
-
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead><tr><th class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-all="services" title="Tümünü seç" /></th><th>Hizmet & Alt Başlıklar</th><th style="width:165px;"></th></tr></thead>
-                <tbody id="services-body"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h3>Lazer Bölgeleri</h3>
-              <button id="seed-zones-btn" class="btn xs ghost" type="button">Hazır 14 Bölgeyi Yükle</button>
-            </div>
-            <form id="zone-form" class="form-stack" style="margin-bottom:18px;">
-              <label>Bölge Adı
-                <input name="name" placeholder="Örn: Tam Bacak" required />
-              </label>
-              <button class="btn ghost" type="submit">Bölge Ekle</button>
-            </form>
-            <div id="zones-list" class="pill-row"></div>
+        <div id="services-subtabs-bar" class="toolbar" style="margin-bottom:14px;">
+          <div class="pill-row" style="flex-wrap:wrap;">
+            <button type="button" class="btn ghost active-filter" data-services-subtab="catalog" id="services-tab-catalog">Katalog (Hizmet & Ürün)</button>
+            <button type="button" class="btn ghost" data-services-subtab="staff" id="services-tab-staff">Uzmanlar</button>
+            <button type="button" class="btn ghost" data-services-subtab="profile" id="services-tab-profile">Salon Profili</button>
+            <button type="button" class="btn ghost hidden" data-services-subtab="owner" id="services-tab-owner">Kullanıcılar & WhatsApp</button>
           </div>
         </div>
 
-        <div class="two-col" style="margin-top:18px;">
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h3>Personel / Uzmanlar</h3>
-                <div class="muted small">Seanslara giren estetisyen ve uzmanları buradan tanımlayın; müşteri özel personel tercihi ve seans atamasında otomatik listelenir.</div>
+        <div id="services-pane-catalog">
+          <div class="two-col">
+            <div class="card">
+              <div class="card-header">
+                <h3>Hizmetler</h3>
+                <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="services">Seçilenleri Sil (0)</button>
+              </div>
+              <form id="service-form" class="form-stack" style="margin-bottom:18px;">
+                <div class="grid-2">
+                  <label>Hizmet Adı
+                    <input name="name" placeholder="Örn: Alexandrite Lazer, Cilt Bakımı, G5 Masajı" required />
+                  </label>
+                  <label>Kategori
+                    <select name="category">
+                      <option value="laser_epilation">Lazer Epilasyon</option>
+                      <option value="skin_care">Cilt Bakımı</option>
+                      <option value="body_contouring">Bölgesel İncelme</option>
+                      <option value="brow_lash_pmu">Kaş, Kirpik & Kalıcı Makyaj</option>
+                      <option value="nail_care">El, Ayak & Tırnak</option>
+                      <option value="classic_beauty">Diğer Bakımlar</option>
+                    </select>
+                  </label>
+                </div>
+                <label>Alt Başlıklar / Çeşitler (Opsiyonel, virgülle ayırın)
+                  <input name="sub_types" placeholder="Örn: Klasik, Medikal, Hydrafacial, Dermapen" />
+                </label>
+                <label class="inline-check">
+                  <input type="checkbox" name="supports_zones" checked />
+                  Bölge seçimi desteklesin (Lazer vb.)
+                </label>
+                <button class="btn primary" type="submit">Hizmet Ekle</button>
+              </form>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-all="services" title="Tümünü seç" /></th><th>Hizmet & Alt Başlıklar</th><th style="width:165px;"></th></tr></thead>
+                  <tbody id="services-body"></tbody>
+                </table>
               </div>
             </div>
-            <form id="staff-form" class="inline-form" style="margin-bottom:12px;">
-              <input name="name" placeholder="Personel adı (Örn: Elif Hanım, Zeynep)" required style="flex:1;" />
-              <button class="btn primary" type="submit">Personel Ekle</button>
-            </form>
-            <div id="staff-list" class="pill-row"></div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Lazer Bölgeleri</h3>
+                <button id="seed-zones-btn" class="btn xs ghost" type="button">Hazır 14 Bölgeyi Yükle</button>
+              </div>
+              <form id="zone-form" class="form-stack" style="margin-bottom:18px;">
+                <label>Bölge Adı
+                  <input name="name" placeholder="Örn: Tam Bacak" required />
+                </label>
+                <button class="btn ghost" type="submit">Bölge Ekle</button>
+              </form>
+              <div id="zones-list" class="pill-row"></div>
+            </div>
           </div>
 
-          <div class="card">
+          <div class="card" style="margin-top:18px;">
             <div class="card-header">
               <div>
                 <h3>Satılık Ürün Listesi <span class="muted small">(Opsiyonel)</span></h3>
@@ -754,43 +770,62 @@
           </div>
         </div>
 
-        <div class="card" style="margin-top:18px;">
-          <div class="card-header">
-            <div>
-              <h3>Salon Form Başlığı</h3>
-              <div class="muted small">Sözleşme, onam ve seans takip formlarının üst/alt bilgisinde otomatik görünür.</div>
+        <div id="services-pane-staff" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Personel / Uzmanlar</h3>
+                <div class="muted small">Seanslara giren estetisyen ve uzmanları buradan tanımlayın; müşteri özel personel tercihi ve seans atamasında otomatik listelenir.</div>
+              </div>
             </div>
+            <form id="staff-form" class="inline-form" style="margin-bottom:12px;">
+              <input name="name" placeholder="Personel adı (Örn: Elif Hanım, Zeynep)" required style="flex:1;" />
+              <button class="btn primary" type="submit">Personel Ekle</button>
+            </form>
+            <div id="staff-list" class="pill-row"></div>
           </div>
-          <form id="salon-profile-form" class="form-stack">
-            <div class="grid-3">
-              <label>Salon Adı (Form Başlığı)
-                <input name="display_name" id="prof-display-name" placeholder="Örn: Aura Güzellik Merkezi" />
-              </label>
-              <label>Slogan (Opsiyonel)
-                <input name="tagline" id="prof-tagline" placeholder="Örn: Güzelliğinize Değer Katar" />
-              </label>
-              <label>Salon Telefonu
-                <input name="phone" id="prof-phone" placeholder="05XX XXX XX XX" />
-              </label>
-            </div>
-            <div class="grid-3">
-              <label>Salon Adresi
-                <input name="address" id="prof-address" placeholder="Mahalle, Cadde, No, İlçe / İl" />
-              </label>
-              <label>Banka / IBAN (Sözleşme Madde 11)
-                <input name="iban" id="prof-iban" placeholder="TR00 0000 ..." />
-              </label>
-              <label>Yetkili Mahkeme Şehri
-                <input name="court_city" id="prof-court-city" placeholder="Örn: ANKARA" />
-              </label>
-            </div>
-            <div>
-              <button class="btn primary" type="submit">Form Bilgilerini Kaydet</button>
-            </div>
-          </form>
         </div>
 
-        <div id="owner-settings-grid" class="two-col hidden" style="margin-top:18px;">
+        <div id="services-pane-profile" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Salon Form Başlığı</h3>
+                <div class="muted small">Sözleşme, onam ve seans takip formlarının üst/alt bilgisinde otomatik görünür.</div>
+              </div>
+            </div>
+            <form id="salon-profile-form" class="form-stack">
+              <div class="grid-3">
+                <label>Salon Adı (Form Başlığı)
+                  <input name="display_name" id="prof-display-name" placeholder="Örn: Aura Güzellik Merkezi" />
+                </label>
+                <label>Slogan (Opsiyonel)
+                  <input name="tagline" id="prof-tagline" placeholder="Örn: Güzelliğinize Değer Katar" />
+                </label>
+                <label>Salon Telefonu
+                  <input name="phone" id="prof-phone" placeholder="05XX XXX XX XX" />
+                </label>
+              </div>
+              <div class="grid-3">
+                <label>Salon Adresi
+                  <input name="address" id="prof-address" placeholder="Mahalle, Cadde, No, İlçe / İl" />
+                </label>
+                <label>Banka / IBAN (Sözleşme Madde 11)
+                  <input name="iban" id="prof-iban" placeholder="TR00 0000 ..." />
+                </label>
+                <label>Yetkili Mahkeme Şehri
+                  <input name="court_city" id="prof-court-city" placeholder="Örn: ANKARA" />
+                </label>
+              </div>
+              <div>
+                <button class="btn primary" type="submit">Form Bilgilerini Kaydet</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div id="services-pane-owner" class="hidden">
+          <div id="owner-settings-grid" class="two-col">
           <div class="card">
             <div class="card-header">
               <div>
@@ -869,6 +904,7 @@
               </div>
             </form>
           </div>
+        </div>
         </div>
       </section>
     </main>
