@@ -101,6 +101,7 @@ func classifyAuditRoute(method, pattern string) (routeAuditSpec, bool) {
 		"POST /api/v1/customers":                               {Action: "customer.create", EntityType: "customer", Severity: "normal", Label: "Yeni müşteri eklendi"},
 		"PATCH /api/v1/customers/{id}":                         {Action: "customer.update", EntityType: "customer", Severity: "normal", Label: "Müşteri bilgileri güncellendi", ParamKey: "id"},
 		"DELETE /api/v1/customers/{id}":                        {Action: "customer.delete", EntityType: "customer", Severity: "critical", Label: "Müşteri kalıcı olarak silindi", ParamKey: "id"},
+		"PATCH /api/v1/customers/{id}/blacklist":               {Action: "customer.blacklist", EntityType: "customer", Severity: "critical", Label: "Müşteri kara liste durumu güncellendi", ParamKey: "id"},
 		"POST /api/v1/customers/{id}/anonymize":                {Action: "customer.anonymize", EntityType: "customer", Severity: "critical", Label: "Müşteri verileri KVKK anonimleştirildi", ParamKey: "id"},
 		"DELETE /api/v1/customers/{id}/forms/{formId}":         {Action: "form.delete", EntityType: "form", Severity: "critical", Label: "Müşteri formu / sözleşmesi silindi", ParamKey: "formId"},
 		// Catalog & Settings
@@ -108,8 +109,10 @@ func classifyAuditRoute(method, pattern string) (routeAuditSpec, bool) {
 		"DELETE /api/v1/products/{id}":                         {Action: "product.delete", EntityType: "catalog", Severity: "critical", Label: "Ürün katalogdan silindi", ParamKey: "id"},
 		"DELETE /api/v1/resources/{id}":                        {Action: "staff.delete", EntityType: "catalog", Severity: "critical", Label: "Personel / kaynak silindi", ParamKey: "id"},
 		"PUT /api/v1/settings/profile":                         {Action: "profile.update", EntityType: "settings", Severity: "normal", Label: "Salon profil / form başlığı güncellendi"},
+		"PUT /api/v1/settings/whatsapp":                        {Action: "whatsapp.update", EntityType: "settings", Severity: "normal", Label: "WhatsApp Cloud API ayarları güncellendi"},
 		"POST /api/v1/users":                                   {Action: "user.create", EntityType: "settings", Severity: "critical", Label: "Yeni salon kullanıcısı oluşturuldu"},
-		"POST /api/v1/users/{id}/revoke":                       {Action: "user.revoke", EntityType: "settings", Severity: "critical", Label: "Kullanıcı oturumu iptal edildi", ParamKey: "id"},
+		"POST /api/v1/users/{id}/revoke":                       {Action: "user.revoke", EntityType: "settings", Severity: "critical", Label: "Kullanıcı oturumu iptal edildi / pasife alındı", ParamKey: "id"},
+		"POST /api/v1/users/{id}/activate":                     {Action: "user.activate", EntityType: "settings", Severity: "normal", Label: "Kullanıcı hesabı tekrar aktifleştirildi", ParamKey: "id"},
 	}
 	spec, ok := specs[key]
 	return spec, ok

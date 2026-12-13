@@ -91,6 +91,7 @@ function renderCustomersList() {
             <td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="customers" value="${escapeHTML(c.id)}" /></td>
             <td>
               <strong>${escapeHTML(c.full_name)}</strong>
+              ${c.is_blacklisted ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML(c.blacklist_reason || 'Kara Liste') + '">Kara Liste</span>' : ''}
               <div class="muted small">${escapeHTML(c.phone)}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
             </td>
             <td>${sessHTML}</td>
@@ -647,6 +648,23 @@ async function renderCustomerDetail(customerId) {
     detailBadge.className = 'badge pending';
   } else {
     detailBadge.className = 'badge cancelled hidden';
+  }
+
+  const blBanner = $('#detail-blacklist-banner');
+  const blText = $('#detail-blacklist-text');
+  const blBtn = $('#detail-blacklist-btn');
+  if (blBanner && blText) {
+    if (c.is_blacklisted) {
+      blText.innerHTML = `<strong>🚫 KARA LİSTE UYARISI:</strong> ${escapeHTML(c.blacklist_reason || 'Bu müşteri kara listededir.')}${Number(c.no_show_count || 0) > 0 ? ` <span class="small">(Gelmeme: ${c.no_show_count})</span>` : ''}`;
+      blBanner.classList.remove('hidden');
+    } else {
+      blBanner.classList.add('hidden');
+    }
+  }
+  if (blBtn) {
+    blBtn.textContent = c.is_blacklisted ? 'Kara Liste (Aktif)' : 'Kara Liste';
+    blBtn.classList.toggle('danger-outline', Boolean(c.is_blacklisted));
+    blBtn.classList.toggle('ghost', !c.is_blacklisted);
   }
 
   const activeRemSess = activePkgs.reduce((acc, p) => acc + Number(p.remaining_sessions || 0), 0);
@@ -1400,6 +1418,7 @@ function renderArchiveTab() {
             <td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="archive-customers" value="${escapeHTML(c.id)}" /></td>
             <td>
               <strong>${escapeHTML(c.full_name)}</strong>
+              ${c.is_blacklisted ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML(c.blacklist_reason || 'Kara Liste') + '">Kara Liste</span>' : ''}
               <div class="muted small">${escapeHTML(c.phone)}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
             </td>
             <td>${cnt > 0 ? `${cnt} tamamlanan paket` : 'Tamamlanan paketler'} (${Number(c.total_sessions || 0)} seans)</td>

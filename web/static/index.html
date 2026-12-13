@@ -186,8 +186,15 @@
             <button id="detail-wa-btn" class="btn wa-btn" type="button" title="Müşteriye WhatsApp mesajı gönder">WhatsApp</button>
             <button id="detail-edit-btn" class="btn ghost" type="button">Bilgileri Düzenle</button>
             <button id="detail-print-btn" class="btn ghost" type="button">Rapor Yazdır</button>
+            <button id="detail-blacklist-btn" class="btn ghost" type="button">Kara Liste</button>
+            <button id="detail-anonymize-btn" class="btn danger-outline" type="button" title="KVKK unutulma hakkı: kişisel verileri ve formları siler, mali kayıtları korur">KVKK Anonimleştir</button>
             <button id="detail-delete-btn" class="btn danger-outline" type="button">Müşteriyi Sil</button>
           </div>
+        </div>
+
+        <div id="detail-blacklist-banner" class="settle-banner balance_due hidden" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div id="detail-blacklist-text"></div>
+          <button type="button" id="detail-blacklist-remove-inline" class="btn xs ghost">Kara Listeden Çıkar</button>
         </div>
 
         <div class="kpi-grid">
@@ -781,6 +788,87 @@
               <button class="btn primary" type="submit">Form Bilgilerini Kaydet</button>
             </div>
           </form>
+        </div>
+
+        <div id="owner-settings-grid" class="two-col hidden" style="margin-top:18px;">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Salon Kullanıcıları & Roller</h3>
+                <div class="muted small">Resepsiyonist ve uzman giriş hesapları açın; gerektiğinde oturumlarını anında sonlandırın.</div>
+              </div>
+            </div>
+            <div id="salon-user-created-banner" class="settle-banner even small hidden" style="margin-bottom:12px;"></div>
+            <form id="salon-user-form" class="form-stack" style="margin-bottom:16px;">
+              <div class="grid-2">
+                <label>Ad Soyad
+                  <input name="full_name" placeholder="Örn: Elif Yılmaz" required />
+                </label>
+                <label>Rol
+                  <select name="role" required>
+                    <option value="reception">Resepsiyon (Müşteri, Seans, Kasa)</option>
+                    <option value="specialist">Uzman (Sadece Müşteri & Seans — Telefon Maskeli)</option>
+                    <option value="salon_owner">Salon Sahibi (Tam Yetki)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="grid-2">
+                <label>E-posta
+                  <input name="email" type="email" placeholder="elif@salon.com" required />
+                </label>
+                <label>Şifre (en az 6 karakter)
+                  <input name="password" type="password" minlength="6" placeholder="En az 6 karakter" required />
+                </label>
+              </div>
+              <div>
+                <button class="btn primary" type="submit">+ Kullanıcı Oluştur</button>
+              </div>
+            </form>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Kullanıcı</th>
+                    <th>Rol</th>
+                    <th>Durum</th>
+                    <th style="text-align:right;">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="salon-users-body">
+                  <tr><td colspan="4" class="muted small">Yükleniyor...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>WhatsApp Cloud API (Resmî Meta)</h3>
+                <div class="muted small">Otomatik 24 saat / 2 saat randevu hatırlatmaları için Meta WhatsApp Business API bağlantısı.</div>
+              </div>
+              <span id="wa-config-status-badge" class="badge neutral">Bağlı Değil</span>
+            </div>
+            <form id="whatsapp-config-form" class="form-stack">
+              <label>WhatsApp Business Account ID (WABA ID)
+                <input id="wa-waba-id" placeholder="Örn: 109876543210987" required />
+              </label>
+              <label>Phone Number ID
+                <input id="wa-phone-id" placeholder="Örn: 112233445566778" required />
+              </label>
+              <label>Kalıcı Erişim Anahtarı (Access Token)
+                <input id="wa-access-token" type="password" placeholder="EAAG... (AES-256-GCM ile şifrelenir)" required autocomplete="new-password" />
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="wa-is-verified" />
+                Meta numara doğrulaması tamamlandı (Aktif)
+              </label>
+              <div id="wa-config-updated" class="muted small"></div>
+              <div>
+                <button class="btn primary" type="submit">WhatsApp API Ayarlarını Kaydet</button>
+              </div>
+            </form>
+          </div>
         </div>
       </section>
     </main>
@@ -1492,6 +1580,55 @@
     </div>
   </div>
 
+  <!-- MODAL 18: CUSTOMER BLACKLIST -->
+  <div id="blacklist-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 id="bl-modal-title" style="margin:0;">Müşteri Kara Liste</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="blacklist-modal">Kapat</button>
+      </div>
+      <p id="bl-cust-info" class="muted small" style="margin-top:0;"></p>
+      <form id="blacklist-form" class="form-stack">
+        <label class="inline-check">
+          <input type="checkbox" id="bl-is-blacklisted" checked />
+          Müşteriyi kara listeye al (müşteri listesinde ve detayında kırmızı uyarı göster)
+        </label>
+        <label>Kara Liste Sebebi
+          <input id="bl-reason" placeholder="Örn: 3 kez randevuya habersiz gelmedi / ödeme sorunu" />
+        </label>
+        <label class="inline-check">
+          <input type="checkbox" id="bl-reset-noshow" />
+          Gelmeme (No-Show) sayacını sıfırla
+        </label>
+        <div class="pill-row" style="justify-content:space-between;">
+          <button type="button" id="bl-remove-btn" class="btn ghost hidden">Kara Listeden Çıkar</button>
+          <button class="btn primary" type="submit">Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 19: KVKK ANONYMIZE CUSTOMER -->
+  <div id="anonymize-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">KVKK Müşteri Anonimleştirme</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="anonymize-modal">Kapat</button>
+      </div>
+      <p id="anon-cust-info" class="muted small" style="margin-top:0;font-weight:600;"></p>
+      <div class="settle-banner balance_due small" style="margin-bottom:12px;">
+        <strong>Dikkat — Bu işlem geri alınamaz!</strong><br />
+        Müşterinin adı, telefonu, e-postası, adresi, T.C. kimlik numarası, cilt notları ve imzalı tüm formları kalıcı olarak silinip anonimleştirilir. Geçmiş kasa, tahsilat ve muhasebe defteri bütünlüğü bozulmadan korunur.
+      </div>
+      <form id="anonymize-form" class="form-stack">
+        <label>Onaylamak için kutuya büyük harfle <strong>ANONIM</strong> yazın
+          <input id="anon-confirm-input" placeholder="ANONIM" required autocomplete="off" />
+        </label>
+        <button class="btn danger-outline full" type="submit" style="font-weight:600;">Kişisel Verileri Kalıcı Olarak Anonimleştir</button>
+      </form>
+    </div>
+  </div>
+
   <script src="/forms.js"></script>
   <script src="/js/core.js"></script>
   <script src="/js/views.js"></script>
@@ -1500,6 +1637,7 @@
   <script src="/js/contracts.js"></script>
   <script src="/js/finance_ops.js"></script>
   <script src="/js/sessions_calendar.js"></script>
+  <script src="/js/settings_ops.js"></script>
   <script src="/js/events_sales.js"></script>
   <script src="/js/events_finance.js"></script>
   <script src="/js/events_sessions.js"></script>

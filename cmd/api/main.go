@@ -332,8 +332,10 @@ func buildRouter(
 				if auditHandler != nil {
 					r.Get("/audit-logs", auditHandler.List)
 				}
+				r.Get("/users", authHandler.ListUsers)
 				r.Post("/users", authHandler.CreateUser)
 				r.Post("/users/{id}/revoke", authHandler.RevokeUser)
+				r.Post("/users/{id}/activate", authHandler.ActivateUser)
 				r.Post("/customers/{id}/anonymize", salonHandler.AnonymizeCustomer)
 				r.Put("/settings/whatsapp", salonHandler.UpsertWhatsAppConfig)
 				r.Get("/settings/whatsapp", salonHandler.GetWhatsAppConfig)

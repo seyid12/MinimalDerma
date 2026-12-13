@@ -81,6 +81,8 @@ const state = {
   viewingReceipt: null,
   payCtx: null, // { instRemaining, recRemaining }
   salonProfile: null,
+  salonUsers: [],
+  whatsappConfig: null,
   activeFormCtx: null, // { formId, formType, pads }
 };
 
@@ -278,6 +280,7 @@ function renderShell() {
   $('#app-view').classList.toggle('hidden', !loggedIn);
   if (loggedIn) {
     $('#nav-user-name').textContent = state.user.full_name || 'MinimalDerma';
+    if (typeof applyRoleBasedUI === 'function') applyRoleBasedUI();
     activateSection(state.section || 'customers');
   }
 }
@@ -667,6 +670,9 @@ async function loadAllData() {
     renderServicesTab();
 
     const tasks = [loadCustomersPage()];
+    if (state.user.role === 'salon_owner' && typeof loadOwnerSettingsData === 'function') {
+      tasks.push(loadOwnerSettingsData());
+    }
     if (state.section === 'upcoming-sessions') {
       if (state.sessionsViewMode === 'calendar' && typeof loadSessionsCalendarDay === 'function') {
         tasks.push(loadSessionsCalendarDay());

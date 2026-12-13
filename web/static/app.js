@@ -362,6 +362,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initSalesAndPackageEvents();
   initFinanceAndLifecycleEvents();
   initSessionsAndArchiveEvents();
+  initSettingsAndComplianceEvents();
 
   // Global delegated click handler (CSP-strict: zero inline onclicks)
   document.addEventListener('click', async (e) => {
@@ -645,6 +646,30 @@ document.addEventListener('DOMContentLoaded', () => {
         await api(`/api/v1/resources/${el.dataset.id}`, { method: 'DELETE' });
         showToast('Personel silindi.');
         await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    } else if (action === 'revoke-salon-user') {
+      const deactivate = el.dataset.deactivate === '1';
+      const msg = deactivate
+        ? 'Bu kullanıcının oturumlarını kapatıp hesabını pasife almak istediğinize emin misiniz?'
+        : 'Bu kullanıcının tüm cihazlardaki aktif oturumlarını anında sonlandırmak istediğinize emin misiniz?';
+      if (!window.confirm(msg)) return;
+      try {
+        await api(`/api/v1/users/${el.dataset.id}/revoke`, {
+          method: 'POST',
+          body: JSON.stringify({ deactivate }),
+        });
+        showToast(deactivate ? 'Kullanıcı pasife alındı ve oturumları kapatıldı.' : 'Kullanıcının tüm aktif oturumları kapatıldı.');
+        await loadOwnerSettingsData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    } else if (action === 'activate-salon-user') {
+      try {
+        await api(`/api/v1/users/${el.dataset.id}/activate`, { method: 'POST', body: '{}' });
+        showToast('Kullanıcı tekrar aktifleştirildi.');
+        await loadOwnerSettingsData();
       } catch (err) {
         showToast(err.message, 'error');
       }

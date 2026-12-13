@@ -533,3 +533,84 @@ func (h *Handler) RevokeUser(w http.ResponseWriter, r *http.Request) {
 
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"revoked": true, "user_id": targetID, "deactivated": req.Deactivate})
 }
+
+// ListUsers handles GET /api/v1/users (salon_owner only) returning all staff accounts in the tenant.
+func (h *Handler) ListUsers(w http.ResponseWriter, r *http.Request) {
+	claims, ok := FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+
+	items := make([]userDTO, 0)
+	err := h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `
+			SELECT id, tenant_id, full_name, email, role, is_active
+			FROM users
+			WHERE tenant_id = $1
+			ORDER BY is_active DESC,
+			         CASE role WHEN 'salon_owner' THEN 0 WHEN 'reception' THEN 1 ELSE 2 END ASC,
+			         LOWER(full_name) ASC
+		`, claims.TenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var u userDTO
+			var roleStr string
+			if err := rows.Scan(&u.ID, &u.TenantID, &u.FullName, &u.Email, &roleStr, &u.IsActive); err != nil {
+				return err
+			}
+			u.Role = Role(roleStr)
+			items = append(items, u)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		h.logger.Error("list tenant users failed", "tenant_id", claims.TenantID, "error", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "kullanıcılar yüklenemedi")
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// ActivateUser handles POST /api/v1/users/{id}/activate (salon_owner only) to reactivate a disabled user.
+func (h *Handler) ActivateUser(w http.ResponseWriter, r *http.Request) {
+	claims, ok := FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "invalid user id")
+		return
+	}
+
+	var affected int64
+	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(r.Context(), `
+			UPDATE users
+			SET is_active = TRUE
+			WHERE id = $1 AND tenant_id = $2
+		`, targetID, claims.TenantID)
+		if err != nil {
+			return err
+		}
+		affected = tag.RowsAffected()
+		return nil
+	})
+	if err != nil {
+		h.logger.Error("activate user failed", "tenant_id", claims.TenantID, "target_user_id", targetID, "error", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "kullanıcı aktifleştirilemedi")
+		return
+	}
+	if affected == 0 {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "user not found")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"activated": true, "user_id": targetID})
+}
