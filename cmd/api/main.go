@@ -390,6 +390,8 @@ func buildRouter(
 				r.Get("/finance/cash-register", financeHandler.GetCashRegisterReport)
 				r.Get("/packages/{id}/settlement-preview", financeHandler.PreviewPackageSettlement)
 				r.Post("/packages/{id}/settle-cancel", financeHandler.SettleCancelPackage)
+				r.Get("/packages/bundles/{bundleId}/settlement-preview", financeHandler.PreviewBundleSettlement)
+				r.Post("/packages/bundles/{bundleId}/settle-cancel", financeHandler.SettleCancelBundle)
 
 				// Notification logs & dead-letter job monitoring/retry.
 				r.Get("/notifications/logs", workerAdminHandler.ListNotificationLogs)

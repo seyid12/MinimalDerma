@@ -488,30 +488,46 @@ function renderSettlePreviewUI(preview) {
   const balWrap = $('#settle-balance-wrap');
   if (!preview) return;
 
-  $('#settle-pkg-info').textContent = `${preview.customer_name} • ${preview.service_name} (${preview.used_sessions} / ${preview.total_sessions} seans kullanıldı)`;
+  const bundleNote = preview.is_bundle_item
+    ? ` • Çoklu Paket Kalemi (${preview.bundle_active_siblings > 0 ? `${preview.bundle_active_siblings} diğer hizmet aktif kalır` : 'paketteki son aktif hizmet'})`
+    : '';
+  $('#settle-pkg-info').textContent = `${preview.customer_name} • ${preview.service_name} (${preview.used_sessions} / ${preview.total_sessions} seans kullanıldı)${bundleNote}`;
 
   if (grid) {
-    grid.innerHTML = `
-      <div class="settle-stat"><span class="muted small">Kullanılan / Kalan</span><strong>${preview.used_sessions} / ${preview.remaining_sessions} seans</strong></div>
-      <div class="settle-stat"><span class="muted small">Paket Ücreti</span><strong>${escapeHTML(formatMoney(preview.package_price || 0))}</strong></div>
-      <div class="settle-stat"><span class="muted small">Ödenen Net Tutar</span><strong>${escapeHTML(formatMoney(preview.total_paid_net || 0))}</strong></div>
-      <div class="settle-stat"><span class="muted small">Kullanılan Bedel</span><strong>${escapeHTML(formatMoney(preview.chargeable_amount || 0))}</strong></div>`;
+    if (preview.is_bundle_item) {
+      grid.innerHTML = `
+        <div class="settle-stat"><span class="muted small">Kullanılan / Kalan</span><strong>${preview.used_sessions} / ${preview.remaining_sessions} seans</strong></div>
+        <div class="settle-stat"><span class="muted small">Bu Kalemin Kullanılan Bedeli</span><strong>${escapeHTML(formatMoney(preview.chargeable_amount || 0))}</strong></div>
+        <div class="settle-stat"><span class="muted small">Kalan Diğer Hizmet/Ürün</span><strong>${escapeHTML(formatMoney(preview.bundle_other_items_total || 0))}</strong></div>
+        <div class="settle-stat"><span class="muted small">Yeni Paket Toplamı</span><strong>${escapeHTML(formatMoney(preview.bundle_new_total || 0))}</strong><span class="muted small">Eski: ${escapeHTML(formatMoney(preview.bundle_old_total || 0))}</span></div>
+        <div class="settle-stat"><span class="muted small">Toplam Ödenen Net</span><strong>${escapeHTML(formatMoney(preview.net_paid_amount || 0))}</strong></div>
+        <div class="settle-stat"><span class="muted small">Bu Kalem İndirimi</span><strong>-${escapeHTML(formatMoney(Math.max(0, (preview.package_price || 0) - (preview.chargeable_amount || 0))))}</strong></div>`;
+    } else {
+      grid.innerHTML = `
+        <div class="settle-stat"><span class="muted small">Kullanılan / Kalan</span><strong>${preview.used_sessions} / ${preview.remaining_sessions} seans</strong></div>
+        <div class="settle-stat"><span class="muted small">Paket Ücreti</span><strong>${escapeHTML(formatMoney(preview.package_price || 0))}</strong></div>
+        <div class="settle-stat"><span class="muted small">Ödenen Net Tutar</span><strong>${escapeHTML(formatMoney(preview.net_paid_amount || 0))}</strong></div>
+        <div class="settle-stat"><span class="muted small">Kullanılan Bedel</span><strong>${escapeHTML(formatMoney(preview.chargeable_amount || 0))}</strong></div>`;
+    }
   }
 
   refWrap?.classList.add('hidden');
   balWrap?.classList.add('hidden');
 
-  if (preview.settlement_type === 'refund') {
+  if (preview.settlement_type === 'rebalance') {
+    banner.className = 'settle-banner even';
+    banner.innerHTML = `<strong>Açık Taksitler Güncellenecek (Kalan Borç: ${escapeHTML(formatMoney(preview.balance_due_from_customer || 0))})</strong><div class="small" style="margin-top:2px;">Bu hizmet iptal edilir, paketteki diğer ${preview.bundle_active_siblings} hizmet aktif kalır. Yeni paket toplamı (${escapeHTML(formatMoney(preview.bundle_new_total || 0))}) üzerinden kalan borç açık taksitlere otomatik dağıtılır.</div>`;
+  } else if (preview.settlement_type === 'refund') {
     banner.className = 'settle-banner refund';
-    banner.innerHTML = `<strong>Müşteriye İade Gerekli: ${escapeHTML(formatMoney(preview.refund_due_to_customer || 0))}</strong><div class="small" style="margin-top:2px;">Ödenen tutar kullanılan seansların bedelinden fazla. Kalan açık taksitler iptal edilecek.</div>`;
+    banner.innerHTML = `<strong>Müşteriye İade Gerekli: ${escapeHTML(formatMoney(preview.refund_due_to_customer || 0))}</strong><div class="small" style="margin-top:2px;">Ödenen tutar ${preview.is_bundle_item ? 'yeni paket toplamından' : 'kullanılan seansların bedelinden'} fazla. Kalan açık taksitler iptal edilecek.</div>`;
     refWrap?.classList.remove('hidden');
   } else if (preview.settlement_type === 'balance_due') {
     banner.className = 'settle-banner balance_due';
-    banner.innerHTML = `<strong>Müşteriden Fark Tahsili Gerekli: ${escapeHTML(formatMoney(preview.balance_due_from_customer || 0))}</strong><div class="small" style="margin-top:2px;">Kullanılan seansların bedeli ödenen tutardan fazla. Kalan taksitler iptal edilip bu fark tek kalem olarak işlenir.</div>`;
+    banner.innerHTML = `<strong>Müşteriden Fark Tahsili Gerekli: ${escapeHTML(formatMoney(preview.balance_due_from_customer || 0))}</strong><div class="small" style="margin-top:2px;">Kullanılan bedel ödenen tutardan fazla. Kalan taksitler iptal edilip bu fark tek kalem olarak işlenir.</div>`;
     balWrap?.classList.remove('hidden');
   } else {
     banner.className = 'settle-banner even';
-    banner.innerHTML = `<strong>Mahsup Eşit (0 ₺)</strong><div class="small" style="margin-top:2px;">Ek iade veya bakiye oluşmuyor; kalan seanslar ve ödenmemiş taksitler iptal edilerek paket kapatılır.</div>`;
+    banner.innerHTML = `<strong>Mahsup Eşit (0 ₺)</strong><div class="small" style="margin-top:2px;">Ek iade veya bakiye oluşmuyor; kalan ödenmemiş taksitler kapatılır.</div>`;
   }
 }
 
@@ -540,6 +556,118 @@ async function openSettleCancelModal(pkgId) {
     const upEl = $('#settle-unit-price');
     if (upEl) upEl.value = Number(preview.unit_list_price || 0).toFixed(2);
     $('#settle-cancel-modal').classList.remove('hidden');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+let settleBundlePreviewTimer = null;
+
+function collectSettleBundleOverrides() {
+  const inputs = Array.from(document.querySelectorAll('#settle-bundle-items [data-sb-unit-price]'));
+  return inputs
+    .map((inp) => ({
+      package_id: inp.dataset.sbUnitPrice,
+      unit_list_price: Math.max(0, Number(inp.value || 0)),
+    }))
+    .filter((x) => x.package_id && !Number.isNaN(x.unit_list_price));
+}
+
+function renderSettleBundlePreviewUI(preview, preserveInputs = false) {
+  if (!preview) return;
+  $('#settle-bundle-info').textContent = `${preview.customer_name} • ${preview.items.length} aktif hizmet kalemi iptal edilecek`;
+
+  const itemsBox = $('#settle-bundle-items');
+  if (itemsBox && !preserveInputs) {
+    itemsBox.innerHTML = (preview.items || []).map((it) => {
+      const title = it.sub_type ? `${it.service_name} — ${it.sub_type}` : it.service_name;
+      return `
+        <div class="inst-row" data-sb-row="${escapeHTML(it.package_id)}">
+          <div>
+            <strong>${escapeHTML(title)}</strong>
+            <div class="muted small">${it.used_sessions} / ${it.total_sessions} seans kullanıldı • Paket: ${escapeHTML(formatMoney(it.package_price || 0))} • <span data-sb-charge="${escapeHTML(it.package_id)}">Bedel: <strong>${escapeHTML(formatMoney(it.chargeable_amount || 0))}</strong></span></div>
+          </div>
+          <label style="width:140px;margin:0;">
+            <span class="muted small">Liste Fiyatı (₺)</span>
+            <input type="number" min="0" step="0.01" data-sb-unit-price="${escapeHTML(it.package_id)}" value="${Number(it.unit_list_price || 0).toFixed(2)}" />
+          </label>
+        </div>`;
+    }).join('');
+  } else if (itemsBox) {
+    for (const it of preview.items || []) {
+      const ch = itemsBox.querySelector(`[data-sb-charge="${it.package_id}"]`);
+      if (ch) ch.innerHTML = `Bedel: <strong>${escapeHTML(formatMoney(it.chargeable_amount || 0))}</strong>`;
+    }
+  }
+
+  const prodWrap = $('#settle-bundle-prods-wrap');
+  const prodLbl = $('#settle-bundle-prods-label');
+  const hasProds = Number(preview.products_total || 0) > 0.005;
+  if (prodWrap) prodWrap.classList.toggle('hidden', !hasProds);
+  if (prodLbl && hasProds) {
+    prodLbl.textContent = `Paket içi ürün bedelini (${formatMoney(preview.products_total)}) kullanılan tutara dahil et`;
+  }
+
+  const grid = $('#settle-bundle-metrics-grid');
+  if (grid) {
+    grid.innerHTML = `
+      <div class="settle-stat"><span class="muted small">Eski Paket Toplamı</span><strong>${escapeHTML(formatMoney(preview.bundle_old_total || 0))}</strong></div>
+      <div class="settle-stat"><span class="muted small">Toplam Ödenen Net</span><strong>${escapeHTML(formatMoney(preview.net_paid_amount || 0))}</strong></div>
+      <div class="settle-stat"><span class="muted small">Toplam Kullanılan Bedel</span><strong>${escapeHTML(formatMoney(preview.total_chargeable_amount || 0))}</strong></div>
+      <div class="settle-stat"><span class="muted small">İptal Edilen Kalan Bedel</span><strong>-${escapeHTML(formatMoney(Math.max(0, (preview.bundle_old_total || 0) - (preview.total_chargeable_amount || 0))))}</strong></div>`;
+  }
+
+  const banner = $('#settle-bundle-outcome-banner');
+  const refWrap = $('#settle-bundle-refund-wrap');
+  const balWrap = $('#settle-bundle-balance-wrap');
+  refWrap?.classList.add('hidden');
+  balWrap?.classList.add('hidden');
+
+  if (preview.settlement_type === 'refund') {
+    banner.className = 'settle-banner refund';
+    banner.innerHTML = `<strong>Müşteriye İade Gerekli: ${escapeHTML(formatMoney(preview.refund_due_to_customer || 0))}</strong><div class="small" style="margin-top:2px;">Ödenen tutar kullanılan hizmet/ürün bedelinden fazla. Kalan tüm açık taksitler iptal edilecek.</div>`;
+    refWrap?.classList.remove('hidden');
+  } else if (preview.settlement_type === 'balance_due') {
+    banner.className = 'settle-banner balance_due';
+    banner.innerHTML = `<strong>Müşteriden Fark Tahsili Gerekli: ${escapeHTML(formatMoney(preview.balance_due_from_customer || 0))}</strong><div class="small" style="margin-top:2px;">Kullanılan bedel ödenen tutardan fazla. Kalan taksitler iptal edilip bu fark tek kalem olarak işlenir.</div>`;
+    balWrap?.classList.remove('hidden');
+  } else {
+    banner.className = 'settle-banner even';
+    banner.innerHTML = `<strong>Mahsup Eşit (0 ₺)</strong><div class="small" style="margin-top:2px;">Ek iade veya bakiye oluşmuyor; tüm hizmetler ve ödenmemiş taksitler kapatılır.</div>`;
+  }
+}
+
+async function refreshSettleBundlePreview(bundleId, preserveInputs = true) {
+  const params = new URLSearchParams();
+  const incCb = $('#settle-bundle-include-prods');
+  if (incCb && !incCb.checked) params.set('include_products', 'false');
+  if (preserveInputs) {
+    const ovs = collectSettleBundleOverrides();
+    if (ovs.length) {
+      params.set('overrides', ovs.map((o) => `${o.package_id}:${o.unit_list_price}`).join(','));
+    }
+  }
+  const qs = params.toString();
+  const preview = await api(`/api/v1/packages/bundles/${bundleId}/settlement-preview${qs ? `?${qs}` : ''}`);
+  state.settleBundlePreview = preview;
+  renderSettleBundlePreviewUI(preview, preserveInputs);
+  return preview;
+}
+
+async function openSettleBundleModal(bundleId) {
+  try {
+    $('#settle-bundle-id').value = bundleId;
+    $('#settle-bundle-note').value = '';
+    const incCb = $('#settle-bundle-include-prods');
+    if (incCb) incCb.checked = true;
+    const refCb = $('#settle-bundle-issue-refund-now');
+    if (refCb) refCb.checked = true;
+    const balCb = $('#settle-bundle-collect-balance-now');
+    if (balCb) balCb.checked = false;
+    $('#settle-bundle-refund-method').value = 'cash';
+    $('#settle-bundle-balance-method').value = 'cash';
+    await refreshSettleBundlePreview(bundleId, false);
+    $('#settle-bundle-modal').classList.remove('hidden');
   } catch (err) {
     showToast(err.message, 'error');
   }

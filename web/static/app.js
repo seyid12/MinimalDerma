@@ -1537,6 +1537,57 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  $('#settle-bundle-items')?.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-sb-unit-price]')) return;
+    const bundleId = $('#settle-bundle-id').value;
+    if (!bundleId) return;
+    clearTimeout(settleBundlePreviewTimer);
+    settleBundlePreviewTimer = setTimeout(() => {
+      refreshSettleBundlePreview(bundleId, true).catch(() => {});
+    }, 200);
+  });
+  $('#settle-bundle-include-prods')?.addEventListener('change', () => {
+    const bundleId = $('#settle-bundle-id').value;
+    if (bundleId) refreshSettleBundlePreview(bundleId, true).catch(() => {});
+  });
+  $('#settle-bundle-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const bundleId = $('#settle-bundle-id').value;
+    if (!bundleId) return;
+    if (!window.confirm('Bu çoklu hizmet paketindeki tüm aktif hizmetleri iptal edip mahsubu kesinleştirmek istediğinize emin misiniz?')) return;
+    const preview = state.settleBundlePreview;
+    const incCb = $('#settle-bundle-include-prods');
+    const payload = {
+      item_overrides: collectSettleBundleOverrides(),
+      include_products_charge: incCb ? Boolean(incCb.checked) : true,
+      note: ($('#settle-bundle-note').value || '').trim(),
+    };
+    if (preview && preview.settlement_type === 'refund') {
+      payload.issue_refund_now = Boolean($('#settle-bundle-issue-refund-now')?.checked);
+      payload.refund_method = $('#settle-bundle-refund-method')?.value || 'cash';
+    } else if (preview && preview.settlement_type === 'balance_due' && $('#settle-bundle-collect-balance-now')?.checked && Number(preview.balance_due_from_customer || 0) > 0) {
+      payload.balance_splits = [{
+        method: $('#settle-bundle-balance-method')?.value || 'cash',
+        amount: Number(preview.balance_due_from_customer),
+      }];
+    }
+    try {
+      await api(`/api/v1/packages/bundles/${bundleId}/settle-cancel`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      $('#settle-bundle-modal').classList.add('hidden');
+      showToast('Çoklu hizmet paketi iptal edildi ve mahsuplaşma kaydedildi.');
+      await loadAllData();
+      if (state.selectedCustomerId) {
+        await syncCustomerContractsAndConsents(state.selectedCustomerId);
+        await renderCustomerDetail(state.selectedCustomerId);
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
   document.querySelectorAll('[data-upcoming-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const prevCompleted = state.upcomingSessionsFilter === 'completed';
@@ -1783,6 +1834,8 @@ document.addEventListener('DOMContentLoaded', () => {
       await openTransferPackageModal(el.dataset.id);
     } else if (action === 'open-settle-cancel') {
       await openSettleCancelModal(el.dataset.id);
+    } else if (action === 'open-settle-bundle') {
+      await openSettleBundleModal(el.dataset.bundleId);
     } else if (action === 'edit-package') {
       openEditPackageModal(el.dataset.id);
     } else if (action === 'edit-bundle') {

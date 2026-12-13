@@ -664,7 +664,7 @@ async function renderCustomerDetail(customerId) {
     const canUse = p.status === 'active' && Number(p.remaining_sessions || 0) > 0;
     const isFrozen = p.status === 'frozen';
     const canTransfer = (p.status === 'active' || isFrozen) && Number(p.remaining_sessions || 0) > 0;
-    const canSettle = (p.status === 'active' || isFrozen) && !p.bundle_id;
+    const canSettle = p.status === 'active' || isFrozen;
     const priceTxt = Number(p.package_price || 0) > 0 ? ` • ${formatMoney(p.package_price)}` : '';
     const recHasDebt = linkedRec && Number(linkedRec.remaining_balance || 0) > 0.001;
     const frozenInfoParts = [];
@@ -728,6 +728,7 @@ async function renderCustomerDetail(customerId) {
         if (grp.items.length === 1) {
           return `<div class="pkg-card">${renderPkgRow(grp.items[0], linkedRec)}${prodFooter}</div>`;
         }
+        const hasActiveBundleItem = grp.items.some((p) => p.status === 'active' || p.status === 'frozen');
         return `
           <div class="pkg-card bundle-card">
             <div class="bundle-head">
@@ -737,6 +738,7 @@ async function renderCustomerDetail(customerId) {
                 ${grp.totalPrice > 0 ? `<span class="muted small" style="margin-left:8px;">Toplam <strong>${formatMoney(grp.totalPrice)}</strong></span>` : ''}
               </div>
               <div class="pill-row">
+                ${hasActiveBundleItem ? `<button type="button" class="btn xs ghost" data-action="open-settle-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}" title="Tüm hizmet paketini tek seferde iptal edip mahsuplaştır">Paketi İptal / Mahsup</button>` : ''}
                 <button type="button" class="btn xs ghost" data-action="edit-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Paketi Düzenle</button>
                 <button type="button" class="btn xs danger-outline" data-action="delete-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Paketi Sil</button>
               </div>

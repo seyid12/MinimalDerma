@@ -273,6 +273,76 @@ func (h *Handler) SettleCancelPackage(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
 
+// PreviewBundleSettlement handles GET /api/v1/packages/bundles/{bundleId}/settlement-preview.
+func (h *Handler) PreviewBundleSettlement(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+
+	bundleID, err := uuid.Parse(chi.URLParam(r, "bundleId"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "invalid bundle id")
+		return
+	}
+
+	includeProducts := true
+	if raw := strings.TrimSpace(r.URL.Query().Get("include_products")); raw == "false" || raw == "0" {
+		includeProducts = false
+	}
+
+	overrides := make(map[uuid.UUID]float64)
+	if rawOv := strings.TrimSpace(r.URL.Query().Get("overrides")); rawOv != "" {
+		for _, pair := range strings.Split(rawOv, ",") {
+			parts := strings.SplitN(strings.TrimSpace(pair), ":", 2)
+			if len(parts) != 2 {
+				continue
+			}
+			pid, pErr := uuid.Parse(strings.TrimSpace(parts[0]))
+			val, vErr := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+			if pErr == nil && vErr == nil && val >= 0 {
+				overrides[pid] = val
+			}
+		}
+	}
+
+	preview, err := h.svc.PreviewBundleSettlement(r.Context(), claims.TenantID, bundleID, overrides, includeProducts)
+	if err != nil {
+		h.writeError(w, claims.TenantID, "preview bundle settlement", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, preview)
+}
+
+// SettleCancelBundle handles POST /api/v1/packages/bundles/{bundleId}/settle-cancel.
+func (h *Handler) SettleCancelBundle(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+
+	bundleID, err := uuid.Parse(chi.URLParam(r, "bundleId"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_id", "invalid bundle id")
+		return
+	}
+
+	var req SettleCancelBundleInput
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+
+	result, err := h.svc.SettleCancelBundle(r.Context(), claims.TenantID, claims.UserID, bundleID, req)
+	if err != nil {
+		h.writeError(w, claims.TenantID, "settle cancel bundle", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
 // UpdateInstallment handles PATCH /api/v1/finance/installments/{id}.
 func (h *Handler) UpdateInstallment(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())

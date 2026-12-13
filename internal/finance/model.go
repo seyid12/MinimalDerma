@@ -349,23 +349,78 @@ func RebalanceOpenInstallments(newTotal, netPaid float64, open []Installment) (u
 // SettlementPreview contains exact cancellation / refund / offset math when a customer
 // abandons a package mid-way.
 type SettlementPreview struct {
-	PackageID             uuid.UUID  `json:"package_id"`
-	ReceivableID          *uuid.UUID `json:"receivable_id,omitempty"`
-	CustomerID            uuid.UUID  `json:"customer_id"`
-	CustomerName          string     `json:"customer_name"`
-	ServiceName           string     `json:"service_name"`
-	PackageStatus         string     `json:"package_status"`
-	TotalSessions         int        `json:"total_sessions"`
-	UsedSessions          int        `json:"used_sessions"`
-	RemainingSessions     int        `json:"remaining_sessions"`
-	PackagePrice          float64    `json:"package_price"`
-	UnitListPrice         float64    `json:"unit_list_price"`
-	RawUsedListValue      float64    `json:"raw_used_list_value"`
-	ChargeableAmount      float64    `json:"chargeable_amount"`
-	NetPaidAmount         float64    `json:"net_paid_amount"`
-	RefundDueToCustomer   float64    `json:"refund_due_to_customer"`
-	BalanceDueFromCustomer float64   `json:"balance_due_from_customer"`
-	SettlementType        string     `json:"settlement_type"` // "refund", "balance_due", "even"
+	PackageID              uuid.UUID  `json:"package_id"`
+	BundleID               *uuid.UUID `json:"bundle_id,omitempty"`
+	IsBundleItem           bool       `json:"is_bundle_item,omitempty"`
+	BundleActiveSiblings   int        `json:"bundle_active_siblings,omitempty"`
+	BundleOtherItemsTotal  float64    `json:"bundle_other_items_total,omitempty"`
+	BundleOldTotal         float64    `json:"bundle_old_total,omitempty"`
+	BundleNewTotal         float64    `json:"bundle_new_total,omitempty"`
+	ReceivableID           *uuid.UUID `json:"receivable_id,omitempty"`
+	CustomerID             uuid.UUID  `json:"customer_id"`
+	CustomerName           string     `json:"customer_name"`
+	ServiceName            string     `json:"service_name"`
+	PackageStatus          string     `json:"package_status"`
+	TotalSessions          int        `json:"total_sessions"`
+	UsedSessions           int        `json:"used_sessions"`
+	RemainingSessions      int        `json:"remaining_sessions"`
+	PackagePrice           float64    `json:"package_price"`
+	UnitListPrice          float64    `json:"unit_list_price"`
+	RawUsedListValue       float64    `json:"raw_used_list_value"`
+	ChargeableAmount       float64    `json:"chargeable_amount"`
+	NetPaidAmount          float64    `json:"net_paid_amount"`
+	RefundDueToCustomer    float64    `json:"refund_due_to_customer"`
+	BalanceDueFromCustomer float64    `json:"balance_due_from_customer"`
+	SettlementType         string     `json:"settlement_type"` // "refund", "balance_due", "rebalance", "even"
+}
+
+// BundleSettlementItemPreview represents one service line inside a full-bundle cancellation settlement.
+type BundleSettlementItemPreview struct {
+	PackageID         uuid.UUID `json:"package_id"`
+	ServiceName       string    `json:"service_name"`
+	SubType           string    `json:"sub_type,omitempty"`
+	PackageStatus     string    `json:"package_status"`
+	TotalSessions     int       `json:"total_sessions"`
+	UsedSessions      int       `json:"used_sessions"`
+	RemainingSessions int       `json:"remaining_sessions"`
+	PackagePrice      float64   `json:"package_price"`
+	UnitListPrice     float64   `json:"unit_list_price"`
+	RawUsedListValue  float64   `json:"raw_used_list_value"`
+	ChargeableAmount  float64   `json:"chargeable_amount"`
+}
+
+// BundleSettlementPreview contains full-bundle cancellation / refund / offset math.
+type BundleSettlementPreview struct {
+	BundleID               uuid.UUID                     `json:"bundle_id"`
+	ReceivableID           *uuid.UUID                    `json:"receivable_id,omitempty"`
+	CustomerID             uuid.UUID                     `json:"customer_id"`
+	CustomerName           string                        `json:"customer_name"`
+	Items                  []BundleSettlementItemPreview `json:"items"`
+	ProductsTotal          float64                       `json:"products_total"`
+	IncludeProductsCharge  bool                          `json:"include_products_charge"`
+	PriorSettledTotal      float64                       `json:"prior_settled_total"`
+	BundleOldTotal         float64                       `json:"bundle_old_total"`
+	TotalChargeableAmount  float64                       `json:"total_chargeable_amount"`
+	NetPaidAmount          float64                       `json:"net_paid_amount"`
+	RefundDueToCustomer    float64                       `json:"refund_due_to_customer"`
+	BalanceDueFromCustomer float64                       `json:"balance_due_from_customer"`
+	SettlementType         string                        `json:"settlement_type"` // "refund", "balance_due", "even"
+}
+
+// BundleSettlementOverride overrides unit list price for a single package inside a bundle settlement.
+type BundleSettlementOverride struct {
+	PackageID     uuid.UUID `json:"package_id"`
+	UnitListPrice float64   `json:"unit_list_price"`
+}
+
+// SettleCancelBundleInput confirms full cancellation and refund/balance settlement of a multi-service bundle.
+type SettleCancelBundleInput struct {
+	ItemOverrides         []BundleSettlementOverride `json:"item_overrides,omitempty"`
+	IncludeProductsCharge *bool                      `json:"include_products_charge,omitempty"`
+	RefundMethod          PaymentMethod              `json:"refund_method,omitempty"`
+	IssueRefundNow        bool                       `json:"issue_refund_now"`
+	BalanceSplits         []PaymentSplitInput        `json:"balance_splits,omitempty"`
+	Note                  string                     `json:"note,omitempty"`
 }
 
 // CalculatePackageSettlement computes used_sessions * unit_list_price (capped at package_price
@@ -407,6 +462,67 @@ func CalculatePackageSettlement(
 	} else if diffCents < 0 {
 		out.BalanceDueFromCustomer = fromCents(-diffCents)
 		out.SettlementType = "balance_due"
+	}
+	return out
+}
+
+// CalculateBundleItemSettlement computes exact settlement math when cancelling ONE service item
+// inside a multi-service bundle that shares a single receivable.
+func CalculateBundleItemSettlement(
+	totalSessions, remainingSessions int,
+	unitListPrice, itemPackagePrice float64,
+	bundleOldTotal, netPaid float64,
+	activeSiblings int,
+) SettlementPreview {
+	used := totalSessions - remainingSessions
+	if used < 0 {
+		used = 0
+	}
+
+	rawUsedCents := int64(used) * toCents(unitListPrice)
+	chargeableCents := rawUsedCents
+	pkgCents := toCents(itemPackagePrice)
+	if pkgCents > 0 && chargeableCents > pkgCents {
+		chargeableCents = pkgCents
+	}
+
+	oldTotalCents := toCents(bundleOldTotal)
+	otherItemsCents := oldTotalCents - pkgCents
+	if otherItemsCents < 0 {
+		otherItemsCents = 0
+	}
+	newTotalCents := otherItemsCents + chargeableCents
+
+	paidCents := toCents(netPaid)
+	diffCents := paidCents - newTotalCents
+
+	out := SettlementPreview{
+		IsBundleItem:          true,
+		BundleActiveSiblings:  activeSiblings,
+		BundleOtherItemsTotal: fromCents(otherItemsCents),
+		BundleOldTotal:        fromCents(oldTotalCents),
+		BundleNewTotal:        fromCents(newTotalCents),
+		TotalSessions:         totalSessions,
+		UsedSessions:          used,
+		RemainingSessions:     remainingSessions,
+		PackagePrice:          fromCents(pkgCents),
+		UnitListPrice:         fromCents(toCents(unitListPrice)),
+		RawUsedListValue:      fromCents(rawUsedCents),
+		ChargeableAmount:      fromCents(chargeableCents),
+		NetPaidAmount:         fromCents(paidCents),
+		SettlementType:        "even",
+	}
+
+	if diffCents > 0 {
+		out.RefundDueToCustomer = fromCents(diffCents)
+		out.SettlementType = "refund"
+	} else if diffCents < 0 {
+		out.BalanceDueFromCustomer = fromCents(-diffCents)
+		if activeSiblings > 0 {
+			out.SettlementType = "rebalance"
+		} else {
+			out.SettlementType = "balance_due"
+		}
 	}
 	return out
 }

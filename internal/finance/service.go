@@ -494,6 +494,8 @@ func (s *Service) PreviewPackageSettlement(ctx context.Context, tenantID, packag
 			custID        uuid.UUID
 			custName      string
 			svcName       string
+			subType       string
+			bundleID      *uuid.UUID
 			pkgStatus     string
 			totalSess     int
 			remSess       int
@@ -501,7 +503,7 @@ func (s *Service) PreviewPackageSettlement(ctx context.Context, tenantID, packag
 			unitListPrice float64
 		)
 		err := tx.QueryRow(ctx, `
-			SELECT p.customer_id, c.full_name, s.name, p.status,
+			SELECT p.customer_id, c.full_name, s.name, COALESCE(p.sub_type, ''), p.bundle_id, p.status,
 			       p.total_sessions, p.remaining_sessions,
 			       p.package_price::float8,
 			       CASE WHEN p.unit_list_price_snapshot > 0 THEN p.unit_list_price_snapshot::float8 ELSE s.price::float8 END
@@ -510,7 +512,7 @@ func (s *Service) PreviewPackageSettlement(ctx context.Context, tenantID, packag
 			JOIN services s ON s.id = p.service_id
 			WHERE p.id = $1 AND p.tenant_id = $2
 		`, packageID, tenantID).Scan(
-			&custID, &custName, &svcName, &pkgStatus,
+			&custID, &custName, &svcName, &subType, &bundleID, &pkgStatus,
 			&totalSess, &remSess, &pkgPrice, &unitListPrice,
 		)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -537,26 +539,48 @@ func (s *Service) PreviewPackageSettlement(ctx context.Context, tenantID, packag
 		err = tx.QueryRow(ctx, `
 			SELECT id, total_amount::float8, paid_amount::float8, refunded_amount::float8
 			FROM receivables
-			WHERE package_id = $1 AND tenant_id = $2
+			WHERE tenant_id = $1 AND status <> 'cancelled'
+			  AND (package_id = $2 OR ($3::uuid IS NOT NULL AND bundle_id = $3::uuid))
 			ORDER BY created_at DESC
 			LIMIT 1
-		`, packageID, tenantID).Scan(&scannedRecID, &recTotal, &recPaid, &recRefund)
+		`, tenantID, packageID, bundleID).Scan(&scannedRecID, &recTotal, &recPaid, &recRefund)
 		if err == nil {
 			recID = &scannedRecID
 			netPaid = fromCents(toCents(recPaid) - toCents(recRefund))
-			if pkgPrice == 0 {
+			if bundleID == nil && pkgPrice == 0 {
 				pkgPrice = recTotal
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 
-		preview = CalculatePackageSettlement(totalSess, remSess, unitListPrice, pkgPrice, netPaid)
+		if bundleID != nil {
+			var activeSiblings int
+			if err := tx.QueryRow(ctx, `
+				SELECT COUNT(*)::int
+				FROM packages
+				WHERE tenant_id = $1 AND bundle_id = $2 AND id <> $3 AND status IN ('active', 'frozen')
+			`, tenantID, *bundleID, packageID).Scan(&activeSiblings); err != nil {
+				return err
+			}
+			oldTotal := recTotal
+			if oldTotal == 0 {
+				oldTotal = pkgPrice
+			}
+			preview = CalculateBundleItemSettlement(totalSess, remSess, unitListPrice, pkgPrice, oldTotal, netPaid, activeSiblings)
+			preview.BundleID = bundleID
+		} else {
+			preview = CalculatePackageSettlement(totalSess, remSess, unitListPrice, pkgPrice, netPaid)
+		}
+		displaySvc := svcName
+		if strings.TrimSpace(subType) != "" {
+			displaySvc = svcName + " — " + strings.TrimSpace(subType)
+		}
 		preview.PackageID = packageID
 		preview.ReceivableID = recID
 		preview.CustomerID = custID
 		preview.CustomerName = custName
-		preview.ServiceName = svcName
+		preview.ServiceName = displaySvc
 		preview.PackageStatus = pkgStatus
 		return nil
 	})
@@ -566,8 +590,8 @@ func (s *Service) PreviewPackageSettlement(ctx context.Context, tenantID, packag
 	return &preview, nil
 }
 
-// SettleCancelPackage cancels an active package, zeroes remaining sessions, cancels unpaid
-// future installments, and records either a refund transaction or a final offset balance.
+// SettleCancelPackage cancels an active/frozen package (standalone OR a single item inside a multi-service bundle),
+// zeroes remaining sessions, adjusts or cancels unpaid installments, and records refund or final offset balance.
 func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID, packageID uuid.UUID, in SettleCancelPackageInput) (*SettlementPreview, error) {
 	if in.IssueRefundNow && in.RefundMethod != "" && !in.RefundMethod.IsValid() {
 		return nil, fmt.Errorf("%w: invalid refund_method", ErrValidation)
@@ -579,6 +603,8 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 			custID        uuid.UUID
 			custName      string
 			svcName       string
+			subType       string
+			bundleID      *uuid.UUID
 			pkgStatus     string
 			totalSess     int
 			remSess       int
@@ -586,7 +612,7 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 			unitListPrice float64
 		)
 		err := tx.QueryRow(ctx, `
-			SELECT p.customer_id, c.full_name, s.name, p.status,
+			SELECT p.customer_id, c.full_name, s.name, COALESCE(p.sub_type, ''), p.bundle_id, p.status,
 			       p.total_sessions, p.remaining_sessions,
 			       p.package_price::float8,
 			       CASE WHEN p.unit_list_price_snapshot > 0 THEN p.unit_list_price_snapshot::float8 ELSE s.price::float8 END
@@ -596,7 +622,7 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 			WHERE p.id = $1 AND p.tenant_id = $2
 			FOR UPDATE OF p
 		`, packageID, tenantID).Scan(
-			&custID, &custName, &svcName, &pkgStatus,
+			&custID, &custName, &svcName, &subType, &bundleID, &pkgStatus,
 			&totalSess, &remSess, &pkgPrice, &unitListPrice,
 		)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -615,23 +641,25 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 		}
 
 		var (
-			recID     *uuid.UUID
-			recTotal  float64
-			recPaid   float64
-			recRefund float64
+			recID        *uuid.UUID
+			recPkgID     *uuid.UUID
+			recTotal     float64
+			recPaid      float64
+			recRefund    float64
 		)
 		var scannedRecID uuid.UUID
 		err = tx.QueryRow(ctx, `
-			SELECT id, total_amount::float8, paid_amount::float8, refunded_amount::float8
+			SELECT id, package_id, total_amount::float8, paid_amount::float8, refunded_amount::float8
 			FROM receivables
-			WHERE package_id = $1 AND tenant_id = $2
+			WHERE tenant_id = $1 AND status <> 'cancelled'
+			  AND (package_id = $2 OR ($3::uuid IS NOT NULL AND bundle_id = $3::uuid))
 			ORDER BY created_at DESC
 			LIMIT 1
 			FOR UPDATE
-		`, packageID, tenantID).Scan(&scannedRecID, &recTotal, &recPaid, &recRefund)
+		`, tenantID, packageID, bundleID).Scan(&scannedRecID, &recPkgID, &recTotal, &recPaid, &recRefund)
 		if err == nil {
 			recID = &scannedRecID
-			if pkgPrice == 0 {
+			if bundleID == nil && pkgPrice == 0 {
 				pkgPrice = recTotal
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -639,12 +667,54 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 		}
 
 		netPaid := fromCents(toCents(recPaid) - toCents(recRefund))
-		preview = CalculatePackageSettlement(totalSess, remSess, unitListPrice, pkgPrice, netPaid)
+		var activeSiblings int
+		var firstSiblingID *uuid.UUID
+		if bundleID != nil {
+			sibRows, sErr := tx.Query(ctx, `
+				SELECT id
+				FROM packages
+				WHERE tenant_id = $1 AND bundle_id = $2 AND id <> $3 AND status IN ('active', 'frozen')
+				ORDER BY created_at ASC
+			`, tenantID, *bundleID, packageID)
+			if sErr != nil {
+				return sErr
+			}
+			for sibRows.Next() {
+				var sid uuid.UUID
+				if scErr := sibRows.Scan(&sid); scErr != nil {
+					sibRows.Close()
+					return scErr
+				}
+				if firstSiblingID == nil {
+					idCopy := sid
+					firstSiblingID = &idCopy
+				}
+				activeSiblings++
+			}
+			sibRows.Close()
+			if err := sibRows.Err(); err != nil {
+				return err
+			}
+
+			oldTotal := recTotal
+			if oldTotal == 0 {
+				oldTotal = pkgPrice
+			}
+			preview = CalculateBundleItemSettlement(totalSess, remSess, unitListPrice, pkgPrice, oldTotal, netPaid, activeSiblings)
+			preview.BundleID = bundleID
+		} else {
+			preview = CalculatePackageSettlement(totalSess, remSess, unitListPrice, pkgPrice, netPaid)
+		}
+
+		displaySvc := svcName
+		if strings.TrimSpace(subType) != "" {
+			displaySvc = svcName + " — " + strings.TrimSpace(subType)
+		}
 		preview.PackageID = packageID
 		preview.ReceivableID = recID
 		preview.CustomerID = custID
 		preview.CustomerName = custName
-		preview.ServiceName = svcName
+		preview.ServiceName = displaySvc
 		preview.PackageStatus = "cancelled_settled"
 
 		// 1. Mark package cancelled_settled and close remaining sessions.
@@ -657,15 +727,30 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 			return fmt.Errorf("close package: %w", err)
 		}
 
+		// If receivable's primary package_id pointed to this cancelled item and active siblings remain, repoint it.
+		if recID != nil && firstSiblingID != nil && recPkgID != nil && *recPkgID == packageID {
+			if _, err := tx.Exec(ctx, `
+				UPDATE receivables SET package_id = $1, updated_at = NOW()
+				WHERE id = $2 AND tenant_id = $3
+			`, *firstSiblingID, *recID, tenantID); err != nil {
+				return err
+			}
+		}
+
+		targetRecTotal := preview.ChargeableAmount
+		if preview.IsBundleItem {
+			targetRecTotal = preview.BundleNewTotal
+		}
+
 		// If no receivable existed yet and customer owes balance for used sessions, create one.
-		if recID == nil && preview.ChargeableAmount > 0 {
+		if recID == nil && targetRecTotal > 0 {
 			var newRecID uuid.UUID
-			desc := fmt.Sprintf("%s — Paket İptal Mahsubu (%d kullanılan seans)", svcName, preview.UsedSessions)
+			desc := fmt.Sprintf("%s — Paket İptal Mahsubu (%d kullanılan seans)", displaySvc, preview.UsedSessions)
 			if err := tx.QueryRow(ctx, `
-				INSERT INTO receivables (tenant_id, customer_id, package_id, description, total_amount, paid_amount, status)
-				VALUES ($1, $2, $3, $4, $5, 0, 'open')
+				INSERT INTO receivables (tenant_id, customer_id, package_id, bundle_id, description, total_amount, paid_amount, status)
+				VALUES ($1, $2, $3, $4, $5, $6, 0, 'open')
 				RETURNING id
-			`, tenantID, custID, packageID, desc, Round2(preview.ChargeableAmount)).Scan(&newRecID); err != nil {
+			`, tenantID, custID, packageID, bundleID, desc, Round2(targetRecTotal)).Scan(&newRecID); err != nil {
 				return err
 			}
 			recID = &newRecID
@@ -676,18 +761,9 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 			return nil
 		}
 
-		// 2. Cancel all future unpaid installments on this receivable.
-		if _, err := tx.Exec(ctx, `
-			UPDATE installments
-			SET status = 'cancelled'
-			WHERE receivable_id = $1 AND tenant_id = $2 AND status IN ('pending', 'partial')
-		`, *recID, tenantID); err != nil {
-			return err
-		}
-
 		note := strings.TrimSpace(in.Note)
 		if note == "" {
-			note = fmt.Sprintf("Paket iptal mahsuplaşması (%d/%d seans kullanıldı, liste fiyatı: %.2f TL)", preview.UsedSessions, preview.TotalSessions, preview.UnitListPrice)
+			note = fmt.Sprintf("Paket iptal mahsuplaşması — %s (%d/%d seans kullanıldı, liste fiyatı: %.2f TL)", displaySvc, preview.UsedSessions, preview.TotalSessions, preview.UnitListPrice)
 		}
 
 		var actorPtr *uuid.UUID
@@ -695,12 +771,41 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 			actorPtr = &actorUserID
 		}
 
-		// 3. Apply settlement financial outcome.
+		// 2. Apply settlement financial outcome.
 		switch preview.SettlementType {
+		case "rebalance":
+			// Partial cancellation inside a multi-service bundle with remaining active services & open balance.
+			if err := applyOpenInstallmentsRebalanceTx(ctx, tx, tenantID, *recID, Round2(targetRecTotal), Round2(netPaid)); err != nil {
+				return err
+			}
+			nextStatus := "open"
+			if netPaid > 0.001 {
+				nextStatus = "partial"
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE receivables
+				SET total_amount = $1,
+				    status = $2,
+				    updated_at = NOW()
+				WHERE id = $3 AND tenant_id = $4
+			`, Round2(targetRecTotal), nextStatus, *recID, tenantID); err != nil {
+				return err
+			}
+
 		case "refund":
+			if _, err := tx.Exec(ctx, `
+				UPDATE installments
+				SET status = 'cancelled'
+				WHERE receivable_id = $1 AND tenant_id = $2 AND status IN ('pending', 'partial')
+			`, *recID, tenantID); err != nil {
+				return err
+			}
 			refundAmt := preview.RefundDueToCustomer
 			newRefunded := recRefund
 			nextRecStatus := "settled"
+			if activeSiblings > 0 {
+				nextRecStatus = "paid"
+			}
 
 			if in.IssueRefundNow {
 				method := in.RefundMethod
@@ -731,19 +836,25 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 				    status = $3,
 				    updated_at = NOW()
 				WHERE id = $4 AND tenant_id = $5
-			`, Round2(preview.ChargeableAmount), Round2(newRefunded), nextRecStatus, *recID, tenantID); err != nil {
+			`, Round2(targetRecTotal), Round2(newRefunded), nextRecStatus, *recID, tenantID); err != nil {
 				return err
 			}
 
 		case "balance_due":
-			// Adjust receivable total down to exact chargeable amount and create a single due installment.
+			if _, err := tx.Exec(ctx, `
+				UPDATE installments
+				SET status = 'cancelled'
+				WHERE receivable_id = $1 AND tenant_id = $2 AND status IN ('pending', 'partial')
+			`, *recID, tenantID); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE receivables
 				SET total_amount = $1,
 				    status = CASE WHEN (paid_amount - refunded_amount) >= $1 THEN 'paid' ELSE 'partial' END,
 				    updated_at = NOW()
 				WHERE id = $2 AND tenant_id = $3
-			`, Round2(preview.ChargeableAmount), *recID, tenantID); err != nil {
+			`, Round2(targetRecTotal), *recID, tenantID); err != nil {
 				return err
 			}
 
@@ -764,12 +875,23 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 
 		default: // "even"
 			if _, err := tx.Exec(ctx, `
+				UPDATE installments
+				SET status = 'cancelled'
+				WHERE receivable_id = $1 AND tenant_id = $2 AND status IN ('pending', 'partial')
+			`, *recID, tenantID); err != nil {
+				return err
+			}
+			nextRecStatus := "settled"
+			if activeSiblings > 0 {
+				nextRecStatus = "paid"
+			}
+			if _, err := tx.Exec(ctx, `
 				UPDATE receivables
 				SET total_amount = $1,
-				    status = 'settled',
+				    status = $2,
 				    updated_at = NOW()
-				WHERE id = $2 AND tenant_id = $3
-			`, Round2(preview.ChargeableAmount), *recID, tenantID); err != nil {
+				WHERE id = $3 AND tenant_id = $4
+			`, Round2(targetRecTotal), nextRecStatus, *recID, tenantID); err != nil {
 				return err
 			}
 		}

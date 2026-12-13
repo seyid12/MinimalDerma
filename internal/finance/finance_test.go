@@ -165,3 +165,31 @@ func TestResolveInitialDownPayment_Splits(t *testing.T) {
 		t.Fatalf("expected overpayment error when splits exceed total price")
 	}
 }
+
+func TestCalculateBundleItemSettlement_PartialAndSequential(t *testing.T) {
+	// Bundle: Item1 (8000, 8s, 2 used @ 1200 = 2400) + Item2 (4000) + Product (1000) = 13000 total.
+	// Paid 6000 so far, 1 active sibling remains -> newTotal = 5000 + 2400 = 7400 -> rebalance 1400 remaining!
+	p1 := CalculateBundleItemSettlement(8, 6, 1200, 8000, 13000, 6000, 1)
+	if p1.SettlementType != "rebalance" || p1.BundleOtherItemsTotal != 5000 || p1.BundleNewTotal != 7400 || p1.BalanceDueFromCustomer != 1400 {
+		t.Fatalf("Case 1 rebalance mismatch: %+v", p1)
+	}
+
+	// Same bundle, customer already paid 10000 -> newTotal = 7400 -> refund 2600!
+	p2 := CalculateBundleItemSettlement(8, 6, 1200, 8000, 13000, 10000, 1)
+	if p2.SettlementType != "refund" || p2.RefundDueToCustomer != 2600 || p2.BundleNewTotal != 7400 {
+		t.Fatalf("Case 2 refund mismatch: %+v", p2)
+	}
+
+	// Sequential cancellation: Item2 (4000, 4s, 1 used @ 1000 = 1000) cancelled later when bundleOldTotal = 7400, paid = 6000, 0 active siblings left!
+	// otherItems = 7400 - 4000 = 3400 (Item1 2400 + Product 1000); newTotal = 4400 -> refund 1600!
+	p3 := CalculateBundleItemSettlement(4, 3, 1000, 4000, 7400, 6000, 0)
+	if p3.SettlementType != "refund" || p3.BundleOtherItemsTotal != 3400 || p3.BundleNewTotal != 4400 || p3.RefundDueToCustomer != 1600 {
+		t.Fatalf("Case 3 sequential refund mismatch: %+v", p3)
+	}
+
+	// Last item cancelled with underpayment -> balance_due (not rebalance)!
+	p4 := CalculateBundleItemSettlement(4, 3, 1000, 4000, 7400, 3000, 0)
+	if p4.SettlementType != "balance_due" || p4.BundleNewTotal != 4400 || p4.BalanceDueFromCustomer != 1400 {
+		t.Fatalf("Case 4 last-item balance_due mismatch: %+v", p4)
+	}
+}

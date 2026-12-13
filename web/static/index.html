@@ -1360,6 +1360,63 @@
     </div>
   </div>
 
+  <!-- MODAL 17: FULL MULTI-SERVICE BUNDLE SETTLE & CANCEL -->
+  <div id="settle-bundle-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog wide" style="max-width:640px;">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Hizmet Paketi Toplu İptal & Mahsuplaşma</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="settle-bundle-modal">Kapat</button>
+      </div>
+      <p id="settle-bundle-info" class="muted small" style="margin-top:0;"></p>
+      <form id="settle-bundle-form" class="form-stack">
+        <input type="hidden" id="settle-bundle-id" />
+        <div class="small muted" style="font-weight:600;">Paketteki Hizmetler (Her hizmet için tek seans liste fiyatını düzenleyebilirsiniz)</div>
+        <div id="settle-bundle-items" class="stack-list"></div>
+
+        <label id="settle-bundle-prods-wrap" class="inline-check hidden">
+          <input type="checkbox" id="settle-bundle-include-prods" checked />
+          <span id="settle-bundle-prods-label">Paket içi ürün bedelini kullanılan tutara dahil et</span>
+        </label>
+
+        <div id="settle-bundle-metrics-grid" class="settle-summary-grid"></div>
+        <div id="settle-bundle-outcome-banner" class="settle-banner even small"></div>
+
+        <div id="settle-bundle-refund-wrap" class="hidden form-stack">
+          <label class="inline-check">
+            <input type="checkbox" id="settle-bundle-issue-refund-now" checked />
+            İadeyi şimdi kasa çıkışı (iade kaydı) olarak işle
+          </label>
+          <label>İade Yöntemi
+            <select id="settle-bundle-refund-method">
+              <option value="cash">Nakit</option>
+              <option value="credit_card">Kredi Kartı</option>
+              <option value="bank_transfer">Havale / EFT</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="settle-bundle-balance-wrap" class="hidden form-stack">
+          <label class="inline-check">
+            <input type="checkbox" id="settle-bundle-collect-balance-now" />
+            Fark tutarını şimdi tahsil et (işaretlenmezse açık bakiye olarak kalır)
+          </label>
+          <label>Tahsilat Yöntemi
+            <select id="settle-bundle-balance-method">
+              <option value="cash">Nakit</option>
+              <option value="credit_card">Kredi Kartı</option>
+              <option value="bank_transfer">Havale / EFT</option>
+            </select>
+          </label>
+        </div>
+
+        <label>İptal / Mahsup Notu (Opsiyonel)
+          <input id="settle-bundle-note" placeholder="Örn: Müşteri taşınma sebebiyle tüm paketi iptal etti" />
+        </label>
+        <button class="btn danger-outline full" type="submit" style="font-weight:600;">Tüm Hizmet Paketini İptal Et ve Mahsubu Kesinleştir</button>
+      </form>
+    </div>
+  </div>
+
   <script src="/forms.js"></script>
   <script src="/js/core.js"></script>
   <script src="/js/views.js"></script>
