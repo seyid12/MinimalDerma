@@ -207,7 +207,10 @@
                 <input type="checkbox" class="bulk-cb" data-bulk-all="detail-installments" title="Tüm taksitleri seç" />
                 <h3>Taksitler & Ödemeler</h3>
               </div>
-              <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-installments">Seçilenleri Sil (0)</button>
+              <div class="pill-row">
+                <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-installments">Seçilenleri Sil (0)</button>
+                <button id="open-product-sale-btn" class="btn xs accent" type="button">+ Ürün Sat</button>
+              </div>
             </div>
             <div id="detail-installments-list" class="stack-list"></div>
             <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
@@ -409,6 +412,21 @@
             </form>
             <div id="zones-list" class="pill-row"></div>
           </div>
+        </div>
+
+        <div class="card" style="margin-top:18px;">
+          <div class="card-header">
+            <div>
+              <h3>Satılık Ürün Listesi <span class="muted small">(Opsiyonel)</span></h3>
+              <div class="muted small">Sık sattığınız krem, serum, güneş kremi gibi ürünleri buraya ekleyebilir veya satış anında elle yazabilirsiniz.</div>
+            </div>
+          </div>
+          <form id="product-form" class="inline-form" style="margin-bottom:12px;">
+            <input name="name" placeholder="Ürün adı (Örn: Güneş Kremi SPF 50)" required style="flex:2;" />
+            <input name="default_price" type="number" min="0" step="0.01" placeholder="Varsayılan Fiyat (₺)" style="max-width:170px;" />
+            <button class="btn primary" type="submit">Ürün Ekle</button>
+          </form>
+          <div id="products-list" class="pill-row"></div>
         </div>
 
         <div class="card" style="margin-top:18px;">
@@ -822,6 +840,64 @@
           <input id="refund-pay-note" placeholder="Örn: Paket iptali / fazla tahsilat iadesi" />
         </label>
         <button class="btn primary full" type="submit">İade Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 13: PRODUCT SALE (PEŞİN / TAKSİTLİ) -->
+  <div id="product-sale-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog lg">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Ürün Satışı</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="product-sale-modal">Kapat</button>
+      </div>
+      <form id="product-sale-form" class="form-stack">
+        <div id="product-sale-items" class="stack-list"></div>
+        <div>
+          <button type="button" id="add-product-row-btn" class="btn xs ghost">+ Başka Ürün Ekle</button>
+        </div>
+
+        <div class="grid-2">
+          <label>Ödeme Şekli
+            <select id="prod-pay-mode">
+              <option value="cash_full">Peşin (Tamamı Şimdi Ödendi)</option>
+              <option value="installment">Taksitli / Açık Hesap (Veresiye)</option>
+            </select>
+          </label>
+          <label id="prod-method-label">Ödeme Yöntemi
+            <select id="prod-method">
+              <option value="cash">Nakit</option>
+              <option value="credit_card">Kredi Kartı</option>
+              <option value="bank_transfer">Havale / EFT</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="prod-installment-fields" class="hidden form-stack">
+          <div class="grid-3">
+            <label>Peşinat (₺)
+              <input id="prod-down" type="number" min="0" step="0.01" value="0" />
+            </label>
+            <label>Taksit Sayısı
+              <input id="prod-inst-count" type="number" min="1" max="12" value="1" />
+            </label>
+            <label>İlk Vade Tarihi
+              <input id="prod-first-due" type="date" />
+            </label>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <label>Not (Opsiyonel)
+            <input id="prod-note" placeholder="Örn: Cilt bakımı sonrası ev ürünü" />
+          </label>
+          <label>Banka Dekontu (Opsiyonel)
+            <input id="prod-receipt-file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" />
+          </label>
+        </div>
+
+        <div id="prod-sale-preview" class="settle-banner even small"></div>
+        <button class="btn primary full" type="submit">Ürün Satışını Kaydet</button>
       </form>
     </div>
   </div>

@@ -559,6 +559,17 @@ function renderServicesTab() {
         </span>`).join('')
     : '<span class="muted small">Henüz bölge eklenmemiş. "Hazır 14 Bölgeyi Yükle" butonuna basabilirsiniz.</span>';
 
+  const prodListEl = $('#products-list');
+  if (prodListEl) {
+    prodListEl.innerHTML = state.products.length
+      ? state.products.map((p) => `
+          <span class="zone-chip">
+            ${escapeHTML(p.name)}${Number(p.default_price || 0) > 0 ? ` (${escapeHTML(formatMoney(p.default_price))})` : ''}
+            <button type="button" class="btn xs ghost" style="padding:1px 6px;border:0;" data-action="delete-product" data-id="${escapeHTML(p.id)}" title="Sil">×</button>
+          </span>`).join('')
+      : '<span class="muted small">Henüz kayıtlı ürün yok. İsterseniz buradan ekleyebilir veya müşteri ekranından "+ Ürün Sat" ile doğrudan yazabilirsiniz.</span>';
+  }
+
   if (state.salonProfile) {
     $('#prof-display-name').value = state.salonProfile.display_name || state.salonProfile.salon_name || '';
     $('#prof-tagline').value = state.salonProfile.tagline || '';

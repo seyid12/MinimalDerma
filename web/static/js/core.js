@@ -35,6 +35,7 @@ const state = {
   archiveCustomersPage: { items: [], total: 0, offset: 0 },
   customers: [],
   services: [],
+  products: [],
   zones: [],
   packages: [],
   receivables: [],
@@ -311,6 +312,8 @@ function allInstallmentsFlat() {
         recArchived = bundlePkgs.length > 0 && bundlePkgs.every((p) => archPkgIds.has(p.id));
       } else if (r.package_id) {
         recArchived = archPkgIds.has(r.package_id);
+      } else if (r.status === 'paid') {
+        recArchived = true;
       }
     }
     const insts = r.installments || [];
@@ -508,14 +511,16 @@ async function loadArchivePage() {
 async function loadAllData() {
   if (!state.user) return;
   try {
-    const [sm, svc, zonesRes, prof] = await Promise.all([
+    const [sm, svc, prodRes, zonesRes, prof] = await Promise.all([
       api('/api/v1/dashboard/summary').catch(() => null),
       api('/api/v1/services'),
+      api('/api/v1/products').catch(() => ({ items: [] })),
       api('/api/v1/zones').catch(() => ({ items: [] })),
       api('/api/v1/settings/profile').catch(() => null),
     ]);
     if (sm) state.summary = sm;
     state.services = svc.items || [];
+    state.products = prodRes.items || [];
     state.zones = zonesRes.items || [];
     state.salonProfile = prof;
 

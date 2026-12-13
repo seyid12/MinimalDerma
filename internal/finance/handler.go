@@ -60,7 +60,7 @@ func (h *Handler) CreateReceivable(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req ReceivableInput
-	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+	if err := httpx.DecodeJSONWithLimit(w, r, &req, MaxReceiptJSONBodyBytes); err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
 		return
 	}

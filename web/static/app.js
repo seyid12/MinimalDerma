@@ -138,6 +138,131 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   $('#open-sale-modal-btn').addEventListener('click', openSaleModal);
+  $('#open-product-sale-btn')?.addEventListener('click', openProductSaleModal);
+  $('#add-product-row-btn')?.addEventListener('click', () => {
+    const row = addProductSaleRow();
+    row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $('#product-sale-items')?.addEventListener('change', (e) => {
+    const row = e.target.closest('[data-prod-row]');
+    if (row && e.target.matches('[data-prod-field="select"]')) {
+      syncProductSaleRowUI(row);
+      if (e.target.value === MANUAL_OPTION) {
+        row.querySelector('[data-prod-field="manual"]')?.focus();
+      }
+      updateProductSalePreview();
+    }
+  });
+  $('#product-sale-items')?.addEventListener('input', (e) => {
+    if (e.target.matches('[data-prod-field="qty"], [data-prod-field="price"]')) {
+      updateProductSalePreview();
+    }
+  });
+  $('#product-sale-items')?.addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-prod-remove]');
+    if (!rmBtn) return;
+    const rows = document.querySelectorAll('#product-sale-items [data-prod-row]');
+    if (rows.length <= 1) return;
+    rmBtn.closest('[data-prod-row]')?.remove();
+    refreshProductSaleChrome();
+  });
+  ['#prod-pay-mode', '#prod-method', '#prod-down', '#prod-inst-count'].forEach((sel) => {
+    $(sel)?.addEventListener('input', updateProductSalePreview);
+    $(sel)?.addEventListener('change', updateProductSalePreview);
+  });
+
+  $('#product-sale-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.selectedCustomerId) return;
+    const rows = Array.from(document.querySelectorAll('#product-sale-items [data-prod-row]'));
+    if (!rows.length) return;
+
+    try {
+      const items = [];
+      for (const row of rows) {
+        const selVal = row.querySelector('[data-prod-field="select"]')?.value;
+        let prodName = '';
+        const qty = Math.max(1, Math.round(Number(row.querySelector('[data-prod-field="qty"]')?.value || 1)));
+        const unitPrice = Math.round(Number(row.querySelector('[data-prod-field="price"]')?.value || 0) * 100) / 100;
+        if (unitPrice <= 0) throw new Error('Her ürün için geçerli bir fiyat girin.');
+
+        if (selVal === MANUAL_OPTION) {
+          prodName = String(row.querySelector('[data-prod-field="manual"]')?.value || '').trim();
+          if (!prodName) throw new Error('Lütfen ürün adını yazın.');
+          // Auto-save new manual product to catalog for future quick selection
+          try {
+            const savedProd = await api('/api/v1/products', {
+              method: 'POST',
+              body: JSON.stringify({ name: prodName, default_price: unitPrice }),
+            });
+            if (savedProd && savedProd.id && !state.products.some((p) => p.id === savedProd.id)) {
+              state.products.push(savedProd);
+            }
+          } catch (_) {}
+        } else {
+          const found = state.products.find((p) => p.id === selVal);
+          prodName = found ? found.name : '';
+          if (!prodName) throw new Error('Lütfen geçerli bir ürün seçin.');
+        }
+        items.push({ name: prodName, qty, unitPrice, lineTotal: Math.round(qty * unitPrice * 100) / 100 });
+      }
+
+      const totalAmount = Math.round(items.reduce((acc, it) => acc + it.lineTotal, 0) * 100) / 100;
+      const descItems = items.map((it) => (it.qty > 1 ? `${it.name} × ${it.qty}` : it.name));
+      const description = `Ürün: ${descItems.join(' + ')}`;
+
+      const mode = $('#prod-pay-mode').value || 'cash_full';
+      const method = $('#prod-method').value || 'cash';
+      const userNote = ($('#prod-note')?.value || '').trim();
+      let downPayment = totalAmount;
+      let installmentCount = 0;
+      let firstDue = todayISO();
+      let splits = [{ method, amount: totalAmount }];
+
+      if (mode === 'installment') {
+        downPayment = Math.max(0, Math.round(Number($('#prod-down')?.value || 0) * 100) / 100);
+        if (downPayment > totalAmount + 0.001) {
+          throw new Error('Peşinat toplam tutardan fazla olamaz.');
+        }
+        installmentCount = downPayment >= totalAmount - 0.001 ? 0 : Math.max(1, Number($('#prod-inst-count')?.value || 1));
+        firstDue = $('#prod-first-due')?.value || todayISO(30);
+        splits = downPayment > 0 ? [{ method, amount: downPayment }] : [];
+      }
+
+      let receipt = { name: '', data: '' };
+      const recFile = $('#prod-receipt-file')?.files?.[0];
+      if (splits.length > 0 && recFile) {
+        receipt = await prepareReceiptAttachment(recFile);
+      }
+
+      const note = userNote ? `${description} — ${userNote}` : description;
+      await api('/api/v1/finance/receivables', {
+        method: 'POST',
+        body: JSON.stringify({
+          customer_id: state.selectedCustomerId,
+          description,
+          total_amount: totalAmount,
+          down_payment: downPayment,
+          installment_count: installmentCount,
+          first_due_date: firstDue,
+          interval_days: 30,
+          initial_splits: splits,
+          note,
+          receipt_name: receipt.name,
+          receipt_data: receipt.data,
+        }),
+      });
+
+      $('#product-sale-modal').classList.add('hidden');
+      await loadAllData();
+      if (state.selectedCustomerId) {
+        await renderCustomerDetail(state.selectedCustomerId);
+      }
+      showToast(mode === 'cash_full' ? `Ürün satışı (${formatMoney(totalAmount)}) peşin kaydedildi.` : `Ürün satışı (${formatMoney(totalAmount)}) kaydedildi.`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
   $('#add-sale-item-btn').addEventListener('click', () => {
     const row = addSaleItemRow(6, 0);
     row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -525,6 +650,25 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       e.target.reset();
       showToast('Bölge eklendi.');
+      await loadAllData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#product-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/v1/products', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: String(fd.get('name') || '').trim(),
+          default_price: Number(fd.get('default_price') || 0),
+        }),
+      });
+      e.target.reset();
+      showToast('Ürün eklendi.');
       await loadAllData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -1094,6 +1238,14 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         await api(`/api/v1/zones/${el.dataset.id}`, { method: 'DELETE' });
         showToast('Bölge silindi.');
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    } else if (action === 'delete-product') {
+      try {
+        await api(`/api/v1/products/${el.dataset.id}`, { method: 'DELETE' });
+        showToast('Ürün silindi.');
         await loadAllData();
       } catch (err) {
         showToast(err.message, 'error');

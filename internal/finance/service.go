@@ -233,6 +233,11 @@ func (s *Service) CreateReceivable(ctx context.Context, tenantID, actorUserID uu
 		}
 	}
 
+	receiptMime, err := ValidateReceiptDataURL(in.ReceiptData)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrValidation, err.Error())
+	}
+
 	now := time.Now().UTC()
 	interval := in.IntervalDays
 	if interval <= 0 {
@@ -280,8 +285,14 @@ func (s *Service) CreateReceivable(ctx context.Context, tenantID, actorUserID uu
 		}
 
 		if len(in.InitialSplits) > 0 {
-			if _, err := s.recordCollectionTx(ctx, tx, tenantID, actorUserID, receivableID, in.InitialSplits, in.Note); err != nil {
+			txDTO, err := s.recordCollectionTx(ctx, tx, tenantID, actorUserID, receivableID, in.InitialSplits, in.Note)
+			if err != nil {
 				return err
+			}
+			if receiptMime != "" && txDTO != nil {
+				if err := upsertReceiptTx(ctx, tx, tenantID, txDTO.ID, in.ReceiptName, receiptMime, in.ReceiptData); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

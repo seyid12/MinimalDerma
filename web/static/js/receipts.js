@@ -202,6 +202,9 @@ function buildMakbuzServicesLine(customer, rec) {
       pkgs = allCustPkgs.filter((p) => p.bundle_id === rec.bundle_id);
     } else if (rec.package_id) {
       pkgs = allCustPkgs.filter((p) => p.id === rec.package_id);
+    } else {
+      // Standalone retail product or custom receivable (never mix with unrelated service packages!)
+      pkgs = [];
     }
   }
   const items = pkgs.map((p) => {
@@ -212,10 +215,12 @@ function buildMakbuzServicesLine(customer, rec) {
     if (Number(p.package_price || 0) > 0) meta.push(formatMoney(p.package_price));
     return `${name}${zones}${meta.length ? ` (${meta.join(' • ')})` : ''}`;
   });
-  const pkgSum = pkgs.reduce((acc, p) => acc + Number(p.package_price || 0), 0);
+  const pkgSum = pkgs.length
+    ? pkgs.reduce((acc, p) => acc + Number(p.package_price || 0), 0)
+    : Number((rec && rec.total_amount) || 0);
   return {
     text: items.length ? items.join(' + ') : ((rec && rec.description) || '—'),
-    count: pkgs.length,
+    count: pkgs.length || (rec ? 1 : 0),
     total: Math.round(pkgSum * 100) / 100,
   };
 }
