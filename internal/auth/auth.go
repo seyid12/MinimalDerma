@@ -216,8 +216,8 @@ func (tm *TokenManager) Verify(tokenString string) (Claims, error) {
 
 // HashPassword computes a bcrypt hash for storage.
 func HashPassword(plain string) (string, error) {
-	if len(plain) < 8 {
-		return "", errors.New("password must be at least 8 characters")
+	if len([]rune(plain)) < 6 {
+		return "", errors.New("şifre en az 6 karakter olmalıdır")
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.DefaultCost)
 	if err != nil {

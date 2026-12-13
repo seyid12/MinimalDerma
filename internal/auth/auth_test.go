@@ -72,8 +72,11 @@ func TestPasswordHashAndVerify(t *testing.T) {
 	if VerifyPassword(hash, "WrongPass123!") {
 		t.Fatalf("expected password verification to fail for wrong password")
 	}
+	if _, err := HashPassword("123456"); err != nil {
+		t.Fatalf("expected 6-char password to be accepted, got: %v", err)
+	}
 	if _, err := HashPassword("short"); err == nil {
-		t.Fatalf("expected error for password shorter than 8 chars")
+		t.Fatalf("expected error for password shorter than 6 chars")
 	}
 }
 

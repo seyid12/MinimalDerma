@@ -86,9 +86,9 @@
         <label>Salon Sahibi E-posta
           <input name="owner_email" type="email" placeholder="selin@auralazer.com" required />
         </label>
-        <label>Başlangıç Şifresi (en az 8 karakter)
+        <label>Başlangıç Şifresi (en az 6 karakter)
           <div style="display:flex;gap:6px;">
-            <input name="password" id="adm-owner-password" type="text" minlength="8" placeholder="Güçlü şifre" required style="flex:1;" />
+            <input name="password" id="adm-owner-password" type="text" minlength="6" placeholder="Güçlü şifre" required style="flex:1;" />
             <button id="adm-gen-pw-btn" class="btn ghost xs" type="button">Üret</button>
           </div>
         </label>
@@ -187,9 +187,9 @@
               <option value="salon_owner">Salon Sahibi (Tam Yetki)</option>
             </select>
           </label>
-          <label>Şifre (en az 8 karakter)
+          <label>Şifre (en az 6 karakter)
             <div style="display:flex;gap:6px;">
-              <input id="adm-new-user-pw" type="text" minlength="8" placeholder="Güçlü şifre" required style="flex:1;" />
+              <input id="adm-new-user-pw" type="text" minlength="6" placeholder="Güçlü şifre" required style="flex:1;" />
               <button id="adm-gen-user-pw-btn" class="btn ghost xs" type="button">Üret</button>
             </div>
           </label>
@@ -216,9 +216,9 @@
         <input type="hidden" id="reset-pw-tenant-name" />
         <input type="hidden" id="reset-pw-tenant-slug" />
         <input type="hidden" id="reset-pw-user-email" />
-        <label>Yeni Şifre (en az 8 karakter)
+        <label>Yeni Şifre (en az 6 karakter)
           <div style="display:flex;gap:6px;">
-            <input id="reset-pw-input" type="text" minlength="8" placeholder="Yeni güçlü şifre" required style="flex:1;" />
+            <input id="reset-pw-input" type="text" minlength="6" placeholder="Yeni güçlü şifre" required style="flex:1;" />
             <button id="reset-pw-gen-btn" class="btn ghost xs" type="button">Üret</button>
           </div>
         </label>
