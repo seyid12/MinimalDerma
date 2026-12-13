@@ -1041,16 +1041,25 @@ async function renderCustomerDetail(customerId) {
 }
 
 function renderUpcomingSessionsTab() {
+  const isCompleted = state.upcomingSessionsFilter === 'completed';
   const page = state.upcomingSessionsPage || { items: [], total: 0, counts: {}, offset: 0 };
+  const cPage = state.completedSessionsPage || { items: [], total: 0, offset: 0 };
   const counts = page.counts || {};
-  $('#up-tab-all').textContent = `Tümü (${Number(counts.all || 0)})`;
+  $('#up-tab-all').textContent = `Girilecekler (${Number(counts.all || 0)})`;
   $('#up-tab-today').textContent = `Bugün & Geçen (${Number(counts.today || 0)})`;
   $('#up-tab-scheduled').textContent = `Tarihli Planlananlar (${Number(counts.scheduled || 0)})`;
   $('#up-tab-unscheduled').textContent = `Tarih Bekleyenler (${Number(counts.unscheduled || 0)})`;
+  const compTab = $('#up-tab-completed');
+  if (compTab) compTab.textContent = `Girilmiş Seanslar (${Number(counts.completed ?? cPage.total ?? 0)})`;
 
   document.querySelectorAll('[data-upcoming-filter]').forEach((btn) => {
     btn.classList.toggle('active-filter', btn.dataset.upcomingFilter === state.upcomingSessionsFilter);
   });
+
+  const thDate = $('#up-th-date');
+  const thStaff = $('#up-th-staff');
+  if (thDate) thDate.textContent = isCompleted ? 'İşlenme Tarihi / Saat' : 'Planlanan Tarih / Saat';
+  if (thStaff) thStaff.textContent = isCompleted ? 'Giren Uzman & Not' : 'Girecek Uzman & Not';
 
   const staffSel = $('#upcoming-staff-filter');
   if (staffSel) {
@@ -1058,11 +1067,58 @@ function renderUpcomingSessionsTab() {
     for (const it of page.items || []) {
       if (it.effective_staff_name) names.add(String(it.effective_staff_name).trim());
     }
+    for (const it of cPage.items || []) {
+      if (it.staff_name) names.add(String(it.staff_name).trim());
+    }
     const sortedNames = Array.from(names).sort((a, b) => a.localeCompare(b, 'tr'));
     const curVal = state.upcomingSessionsStaff || '';
     staffSel.innerHTML = `<option value="">Tüm Uzmanlar</option>`
       + sortedNames.map((n) => `<option value="${escapeHTML(n)}" ${curVal === n ? 'selected' : ''}>${escapeHTML(n)}</option>`).join('')
       + `<option value="__unassigned__" ${curVal === '__unassigned__' ? 'selected' : ''}>Uzman Atanmamış</option>`;
+  }
+
+  const tbody = $('#upcoming-sessions-body');
+  if (isCompleted) {
+    const list = cPage.items || [];
+    tbody.innerHTML = list.length
+      ? list.map((it) => {
+          const dt = new Date(it.performed_at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+          const svcTitle = it.sub_type ? `${it.service_name} — ${it.sub_type}` : (it.service_name || 'Hizmet');
+          const zonesTxt = Array.isArray(it.zone_names) && it.zone_names.length ? it.zone_names.join(', ') : '';
+          let staffHTML = it.staff_name
+            ? `<span class="badge confirmed">${escapeHTML(it.staff_name)}</span>`
+            : '<span class="muted small">Belirtilmedi</span>';
+          if (it.note) {
+            staffHTML += `<div class="muted small" style="margin-top:2px;">Not: ${escapeHTML(it.note)}</div>`;
+          }
+          return `
+            <tr>
+              <td>
+                <span class="badge confirmed">Tamamlandı</span>
+                <div class="muted small" style="margin-top:2px;">${escapeHTML(dt)}</div>
+              </td>
+              <td>
+                <a href="#" style="color:var(--text);font-weight:600;text-decoration:none;" data-action="open-customer" data-id="${escapeHTML(it.customer_id)}">${escapeHTML(it.customer_name)}</a>
+                <div class="muted small">${escapeHTML(it.customer_phone || '')}</div>
+              </td>
+              <td>
+                <strong>${escapeHTML(svcTitle)}</strong>
+                <span class="badge neutral" style="margin-left:6px;">${it.session_no}. Seans / ${it.total_sessions}</span>
+                ${zonesTxt ? `<div class="muted small">${escapeHTML(zonesTxt)}</div>` : ''}
+              </td>
+              <td>${staffHTML}</td>
+              <td style="text-align:right;">
+                <div class="pill-row" style="justify-content:flex-end;">
+                  <button type="button" class="btn xs ghost" data-action="edit-session" data-id="${escapeHTML(it.id)}" data-cust-id="${escapeHTML(it.customer_id)}">Düzenle</button>
+                  <button type="button" class="btn xs danger-outline" data-action="delete-session" data-id="${escapeHTML(it.id)}" data-cust-id="${escapeHTML(it.customer_id)}">Sil</button>
+                  <button type="button" class="btn xs ghost" data-action="open-customer" data-id="${escapeHTML(it.customer_id)}">Detay</button>
+                </div>
+              </td>
+            </tr>`;
+        }).join('')
+      : '<tr><td colspan="5" class="muted" style="text-align:center;padding:32px;">Bu filtrede girilmiş seans kaydı bulunamadı.</td></tr>';
+    renderPager('#upcoming-sessions-pager', 'completed-sessions', cPage.total, cPage.offset, state.pageSize);
+    return;
   }
 
   const SOURCE_LABELS = {
@@ -1072,7 +1128,6 @@ function renderUpcomingSessionsTab() {
   };
 
   const list = page.items || [];
-  const tbody = $('#upcoming-sessions-body');
   tbody.innerHTML = list.length
     ? list.map((it) => {
         let rowCls = '';

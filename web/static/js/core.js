@@ -28,10 +28,11 @@ const state = {
   customerSort: 'priority',
   onlyOverdueCustomers: false,
   customersPage: { items: [], total: 0, offset: 0 },
-  upcomingSessionsFilter: 'all', // all | today | scheduled | unscheduled
+  upcomingSessionsFilter: 'all', // all | today | scheduled | unscheduled | completed
   upcomingSessionsStaff: '',
   upcomingSessionsSearch: '',
-  upcomingSessionsPage: { items: [], total: 0, counts: { all: 0, today: 0, scheduled: 0, unscheduled: 0 }, offset: 0 },
+  upcomingSessionsPage: { items: [], total: 0, counts: { all: 0, today: 0, scheduled: 0, unscheduled: 0, completed: 0 }, offset: 0 },
+  completedSessionsPage: { items: [], total: 0, offset: 0 },
   installmentFilter: 'overdue', // overdue | open | paid
   installmentsPage: { items: [], total: 0, total_amount: 0, counts: { overdue: 0, open: 0, paid: 0 }, offset: 0 },
   archiveTab: 'packages', // packages | customers
@@ -496,6 +497,37 @@ async function loadCustomersPage() {
 
 async function loadUpcomingSessionsPage() {
   if (!state.user) return;
+  const isCompleted = state.upcomingSessionsFilter === 'completed';
+  if (isCompleted) {
+    const cParams = new URLSearchParams({
+      limit: String(state.pageSize),
+      offset: String(state.completedSessionsPage.offset || 0),
+    });
+    if (state.upcomingSessionsStaff) cParams.set('staff', state.upcomingSessionsStaff);
+    if (state.upcomingSessionsSearch.trim()) cParams.set('q', state.upcomingSessionsSearch.trim());
+
+    const [cRes, uCountsRes] = await Promise.all([
+      api(`/api/v1/sessions/completed?${cParams.toString()}`).catch(() => null),
+      api('/api/v1/sessions/upcoming?filter=all&limit=1&offset=0').catch(() => null),
+    ]);
+    if (uCountsRes && uCountsRes.counts) {
+      state.upcomingSessionsPage.counts = uCountsRes.counts;
+    }
+    if (!cRes) return;
+    const total = Number(cRes.total ?? (cRes.items || []).length);
+    if (total > 0 && state.completedSessionsPage.offset >= total) {
+      state.completedSessionsPage.offset = Math.max(0, Math.floor((total - 1) / state.pageSize) * state.pageSize);
+      return loadUpcomingSessionsPage();
+    }
+    state.completedSessionsPage = {
+      items: cRes.items || [],
+      total,
+      offset: state.completedSessionsPage.offset,
+    };
+    renderUpcomingSessionsTab();
+    return;
+  }
+
   const params = new URLSearchParams({
     filter: state.upcomingSessionsFilter || 'all',
     limit: String(state.pageSize),
@@ -513,7 +545,7 @@ async function loadUpcomingSessionsPage() {
   state.upcomingSessionsPage = {
     items: res.items || [],
     total,
-    counts: res.counts || { all: 0, today: 0, scheduled: 0, unscheduled: 0 },
+    counts: res.counts || { all: 0, today: 0, scheduled: 0, unscheduled: 0, completed: 0 },
     offset: state.upcomingSessionsPage.offset,
   };
   renderUpcomingSessionsTab();

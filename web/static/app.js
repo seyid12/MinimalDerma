@@ -1191,11 +1191,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('#edit-session-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!state.selectedCustomerId) return;
+    const custId = $('#edit-sess-cust-id')?.value || state.selectedCustomerId;
+    if (!custId) return;
     const eventId = $('#edit-sess-id').value;
     try {
       const staffName = await resolveStaffPickerValue('#edit-sess-staff-select', '#edit-sess-staff-manual');
-      await api(`/api/v1/customers/${state.selectedCustomerId}/sessions/${eventId}`, {
+      await api(`/api/v1/customers/${custId}/sessions/${eventId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           session_date: $('#edit-sess-date').value,
@@ -1285,6 +1286,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => {
       state.upcomingSessionsFilter = btn.dataset.upcomingFilter || 'all';
       state.upcomingSessionsPage.offset = 0;
+      state.completedSessionsPage.offset = 0;
       loadUpcomingSessionsPage();
     });
   });
@@ -1292,6 +1294,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#upcoming-staff-filter')?.addEventListener('change', (e) => {
     state.upcomingSessionsStaff = e.target.value || '';
     state.upcomingSessionsPage.offset = 0;
+    state.completedSessionsPage.offset = 0;
     loadUpcomingSessionsPage();
   });
 
@@ -1299,6 +1302,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#upcoming-search')?.addEventListener('input', (e) => {
     state.upcomingSessionsSearch = e.target.value;
     state.upcomingSessionsPage.offset = 0;
+    state.completedSessionsPage.offset = 0;
     clearTimeout(upcomingSearchTimer);
     upcomingSearchTimer = setTimeout(() => { loadUpcomingSessionsPage(); }, 220);
   });
@@ -1342,6 +1346,9 @@ document.addEventListener('DOMContentLoaded', () => {
         await loadCustomersPage();
       } else if (grp === 'upcoming-sessions') {
         state.upcomingSessionsPage.offset = off;
+        await loadUpcomingSessionsPage();
+      } else if (grp === 'completed-sessions') {
+        state.completedSessionsPage.offset = off;
         await loadUpcomingSessionsPage();
       } else if (grp === 'installments') {
         state.installmentsPage.offset = off;
@@ -1434,7 +1441,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast(err.message, 'error');
       }
     } else if (action === 'edit-session') {
-      openEditSessionModal(el.dataset.id);
+      openEditSessionModal(el.dataset.id, el.dataset.custId);
     } else if (action === 'edit-installment') {
       openEditInstallmentModal(el.dataset.instId, el.dataset.due, el.dataset.amount, el.dataset.label);
     } else if (action === 'delete-package') {
@@ -1484,10 +1491,11 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast(err.message, 'error');
       }
     } else if (action === 'delete-session') {
-      if (!state.selectedCustomerId) return;
+      const targetCustId = el.dataset.custId || state.selectedCustomerId;
+      if (!targetCustId) return;
       if (!window.confirm('Bu seans kaydını silip pakete +1 seans hakkını geri yüklemek istediğinize emin misiniz?')) return;
       try {
-        await api(`/api/v1/customers/${state.selectedCustomerId}/sessions/${el.dataset.id}`, { method: 'DELETE' });
+        await api(`/api/v1/customers/${targetCustId}/sessions/${el.dataset.id}`, { method: 'DELETE' });
         showToast('Seans kaydı silindi (+1 seans geri eklendi).');
         await loadAllData();
       } catch (err) {

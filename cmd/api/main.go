@@ -412,6 +412,7 @@ func buildRouter(
 			r.Get("/packages", salonHandler.ListPackages)
 			r.Get("/packages/archived", salonHandler.ListArchivedPackages)
 			r.Get("/sessions/upcoming", salonHandler.ListUpcomingSessions)
+			r.Get("/sessions/completed", salonHandler.ListCompletedSessions)
 			r.Get("/appointments", appointmentHandler.List)
 			r.Get("/appointments/{id}", appointmentHandler.Get)
 			r.Get("/appointments/{id}/slip", appointmentHandler.GetSlip)

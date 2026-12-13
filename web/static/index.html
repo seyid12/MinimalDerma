@@ -82,7 +82,7 @@
         <nav class="top-nav">
           <button type="button" class="nav-pill active" data-section="customers">Müşteriler</button>
           <button type="button" class="nav-pill" data-section="upcoming-sessions">
-            Girilecek Seanslar
+            Seanslar
             <span id="nav-upcoming-count" class="nav-count neutral hidden">0</span>
           </button>
           <button type="button" class="nav-pill" data-section="installments">
@@ -299,10 +299,11 @@
       <section id="sec-upcoming-sessions" class="panel hidden">
         <div class="toolbar">
           <div class="pill-row" style="flex-wrap:wrap;">
-            <button type="button" class="btn ghost active-filter" data-upcoming-filter="all" id="up-tab-all">Tümü (0)</button>
+            <button type="button" class="btn ghost active-filter" data-upcoming-filter="all" id="up-tab-all">Girilecekler (0)</button>
             <button type="button" class="btn ghost" data-upcoming-filter="today" id="up-tab-today">Bugün & Geçen (0)</button>
             <button type="button" class="btn ghost" data-upcoming-filter="scheduled" id="up-tab-scheduled">Tarihli Planlananlar (0)</button>
             <button type="button" class="btn ghost" data-upcoming-filter="unscheduled" id="up-tab-unscheduled">Tarih Bekleyenler (0)</button>
+            <button type="button" class="btn ghost" data-upcoming-filter="completed" id="up-tab-completed">Girilmiş Seanslar (0)</button>
           </div>
           <div class="search-group">
             <select id="upcoming-staff-filter" class="toolbar-select" title="Uzman / Personel Filtresi">
@@ -317,10 +318,10 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Planlanan Tarih / Saat</th>
+                  <th id="up-th-date">Planlanan Tarih / Saat</th>
                   <th>Müşteri</th>
                   <th>Hizmet & Seans</th>
-                  <th>Girecek Uzman & Not</th>
+                  <th id="up-th-staff">Girecek Uzman & Not</th>
                   <th style="width:265px;text-align:right;">İşlem</th>
                 </tr>
               </thead>
@@ -942,6 +943,7 @@
       <p id="edit-sess-info" class="muted small" style="margin-top:0;"></p>
       <form id="edit-session-form" class="form-stack">
         <input type="hidden" id="edit-sess-id" />
+        <input type="hidden" id="edit-sess-cust-id" />
         <label>Seans Tarihi
           <input id="edit-sess-date" type="date" required />
         </label>

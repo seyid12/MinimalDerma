@@ -1081,15 +1081,19 @@ function openEditBundleModal(bundleId) {
   $('#edit-bundle-modal').classList.remove('hidden');
 }
 
-function openEditSessionModal(eventId) {
-  const s = state.customerSessions.find((x) => x.id === eventId);
+function openEditSessionModal(eventId, customerIdOverride) {
+  const s = (state.customerSessions || []).find((x) => x.id === eventId)
+    || ((state.completedSessionsPage && state.completedSessionsPage.items) || []).find((x) => x.id === eventId);
   if (!s) return;
   const d = new Date(s.performed_at);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   $('#edit-sess-id').value = s.id;
-  $('#edit-sess-info').textContent = `${s.service_name} — ${s.session_no}. Seans / ${s.total_sessions}`;
+  const custEl = $('#edit-sess-cust-id');
+  if (custEl) custEl.value = customerIdOverride || s.customer_id || state.selectedCustomerId || '';
+  const svcTitle = s.sub_type ? `${s.service_name} — ${s.sub_type}` : s.service_name;
+  $('#edit-sess-info').textContent = `${s.customer_name ? s.customer_name + ' • ' : ''}${svcTitle} — ${s.session_no}. Seans / ${s.total_sessions}`;
   $('#edit-sess-date').value = `${y}-${m}-${day}`;
   populateStaffPicker('#edit-sess-staff-select', '#edit-sess-staff-manual', s.staff_name || '', '— Personel seçilmedi —');
   $('#edit-sess-note').value = s.note || '';
