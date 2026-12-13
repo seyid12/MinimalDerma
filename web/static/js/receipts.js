@@ -191,9 +191,10 @@ function formatMakbuzSiraNo(txId) {
   return String(n).padStart(6, '0');
 }
 
-function buildMakbuzServicesLine(customer, rec) {
+function buildMakbuzServicesLine(customer, rec, packagesOverride = null) {
   const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
-  const allCustPkgs = state.packages.filter(
+  const srcPkgs = Array.isArray(packagesOverride) ? packagesOverride : state.packages;
+  const allCustPkgs = srcPkgs.filter(
     (p) => p.customer_id === customer.id && p.status !== 'cancelled_settled' && p.status !== 'transferred'
   );
   let pkgs = allCustPkgs;
@@ -340,17 +341,42 @@ function renderMakbuz3Up({ customer, siraNo, dateStr, noteLine, servicesInfo, ca
   $('#print-modal').classList.remove('hidden');
 }
 
-function openPaymentMakbuz(txId) {
-  const tx = state.customerTransactions.find((t) => t.id === txId);
-  const c = state.customers.find((x) => x.id === state.selectedCustomerId);
-  if (!tx || !c) return;
+async function openPaymentMakbuz(txId) {
+  let tx = state.customerTransactions.find((t) => t.id === txId);
+  let fromCashRegister = false;
+  if (!tx && state.cashReport && Array.isArray(state.cashReport.recent_transactions)) {
+    tx = state.cashReport.recent_transactions.find((t) => t.id === txId);
+    fromCashRegister = Boolean(tx);
+  }
+  if (!tx) return;
+
+  const custId = tx.customer_id || state.selectedCustomerId;
+  let c = state.customers.find((x) => x.id === custId) || (state.selectedCustomer && state.selectedCustomer.id === custId ? state.selectedCustomer : null);
+  let rec = state.receivables.find((r) => r.id === tx.receivable_id) || null;
+  let pkgsForMakbuz = null;
+
+  if (fromCashRegister || !c || (tx.receivable_id && !rec)) {
+    try {
+      const [freshCust, pkgRes, recRes] = await Promise.all([
+        c ? Promise.resolve(c) : api(`/api/v1/customers/${custId}`).catch(() => null),
+        api(`/api/v1/packages?customer_id=${custId}&limit=500`).catch(() => ({ items: [] })),
+        api(`/api/v1/finance/receivables?customer_id=${custId}&only_open=false&limit=500`).catch(() => ({ items: [] })),
+      ]);
+      c = freshCust || c || { id: custId, full_name: tx.customer_name || 'Müşteri', phone: '', remaining_balance: 0 };
+      pkgsForMakbuz = pkgRes.items || [];
+      const fetchedRecs = recRes.items || [];
+      rec = fetchedRecs.find((r) => r.id === tx.receivable_id) || rec;
+    } catch (_) {
+      c = c || { id: custId, full_name: tx.customer_name || 'Müşteri', phone: '', remaining_balance: 0 };
+    }
+  }
+  if (!c) return;
 
   const txDateObj = new Date(tx.created_at);
   const txDateStr = Number.isNaN(txDateObj.getTime())
     ? formatDateTR(todayISO())
     : `${String(txDateObj.getDate()).padStart(2, '0')} / ${String(txDateObj.getMonth() + 1).padStart(2, '0')} / ${txDateObj.getFullYear()}`;
-  const rec = state.receivables.find((r) => r.id === tx.receivable_id);
-  const servicesInfo = buildMakbuzServicesLine(c, rec);
+  const servicesInfo = buildMakbuzServicesLine(c, rec, pkgsForMakbuz);
   const noteParts = [];
   if (tx.note) noteParts.push(tx.note);
   const recRemaining = rec

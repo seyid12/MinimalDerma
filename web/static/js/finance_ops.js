@@ -268,6 +268,7 @@ function renderCashRegisterTab() {
             </td>
             <td style="text-align:right;white-space:nowrap;">
               <div class="pill-row" style="justify-content:flex-end;">
+                ${!isRefund ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(tx.id)}">Makbuz</button>` : ''}
                 ${tx.has_receipt ? `<button type="button" class="btn xs primary" data-action="view-receipt" data-id="${escapeHTML(tx.id)}">Dekont</button>` : ''}
                 <button type="button" class="btn xs ghost" data-action="open-customer" data-id="${escapeHTML(tx.customer_id)}">Müşteri</button>
               </div>
