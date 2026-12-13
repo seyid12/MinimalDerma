@@ -571,22 +571,45 @@ function openUseSessionModal(pkgId) {
   $('#use-session-note').value = '';
   $('#use-session-info').textContent = `${formatPackageServiceName(pkg, svcMap)} — ${nextNo}. seans işlenecek (Kalan: ${pkg.remaining_sessions} → ${pkg.remaining_sessions - 1})`;
 
-  const defaultStaff = String(pkg.assigned_staff_name || (cust && cust.preferred_staff_name) || '').trim();
+  const defaultStaff = String(pkg.next_session_staff_name || pkg.assigned_staff_name || (cust && cust.preferred_staff_name) || '').trim();
   populateStaffPicker('#use-session-staff-select', '#use-session-staff-manual', defaultStaff, '— Personel seçilmedi —');
   const hint = $('#use-session-staff-hint');
   if (hint) {
-    if (pkg.assigned_staff_name) {
-      hint.textContent = `Bu pakete atanan personel (${pkg.assigned_staff_name}) otomatik seçildi; isterseniz değiştirebilirsiniz.`;
+    if (pkg.next_session_staff_name) {
+      hint.textContent = `Müşteri bu seans için özel olarak "${pkg.next_session_staff_name}" istemişti — otomatik seçildi.`;
+      hint.classList.remove('hidden');
+    } else if (pkg.assigned_staff_name) {
+      hint.textContent = `Bu pakete atanan uzman (${pkg.assigned_staff_name}) otomatik seçildi; isterseniz değiştirebilirsiniz.`;
       hint.classList.remove('hidden');
     } else if (cust && cust.preferred_staff_name) {
-      hint.textContent = `Müşterinin özel personel tercihi (${cust.preferred_staff_name}) otomatik seçildi; isterseniz değiştirebilirsiniz.`;
+      hint.textContent = `Müşterinin özel uzman tercihi (${cust.preferred_staff_name}) otomatik seçildi; isterseniz değiştirebilirsiniz.`;
       hint.classList.remove('hidden');
     } else {
       hint.textContent = '';
       hint.classList.add('hidden');
     }
   }
+
+  const nextWrap = $('#use-session-next-staff-wrap');
+  const hasMoreAfterThis = Number(pkg.remaining_sessions || 0) > 1;
+  if (nextWrap) {
+    nextWrap.classList.toggle('hidden', !hasMoreAfterThis);
+    if (hasMoreAfterThis) {
+      populateStaffPicker('#use-session-next-staff-select', '#use-session-next-staff-manual', '', '— Değişiklik yok (Genel tercih geçerli) —');
+    }
+  }
   $('#use-session-modal').classList.remove('hidden');
+}
+
+function openNextStaffModal(pkgId) {
+  const pkg = state.packages.find((p) => p.id === pkgId);
+  if (!pkg) return;
+  const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
+  const nextNo = Number(pkg.total_sessions || 0) - Number(pkg.remaining_sessions || 0) + 1;
+  $('#next-staff-pkg-id').value = pkg.id;
+  $('#next-staff-info').textContent = `${formatPackageServiceName(pkg, svcMap)} — Yaklaşan ${nextNo}. seans için özel uzman isteği`;
+  populateStaffPicker('#next-staff-select', '#next-staff-manual', pkg.next_session_staff_name || '', '— Özel istek yok (Temizle) —');
+  $('#next-staff-modal').classList.remove('hidden');
 }
 
 const PAY_SPLIT_METHODS = ['cash', 'credit_card', 'bank_transfer'];

@@ -615,7 +615,34 @@
         <label>Seans Notu (Opsiyonel)
           <input id="use-session-note" placeholder="Örn: 16 Joule, tüm bacak + koltuk altı yapıldı" />
         </label>
+        <div id="use-session-next-staff-wrap" style="border-top:1px dashed var(--border);padding-top:10px;">
+          <label>Bir Sonraki Seans İçin Özel Uzman İsteği (Opsiyonel)
+            <select id="use-session-next-staff-select" data-staff-select="use-session-next-staff-manual"></select>
+          </label>
+          <input id="use-session-next-staff-manual" class="hidden" style="margin-top:6px;" placeholder="Bir sonraki seans için uzman adını yazın" />
+          <div class="muted small" style="margin-top:4px;">Müşteri bir sonraki seansında farklı veya özel bir uzman istiyorsa buradan kaydedebilirsiniz.</div>
+        </div>
         <button class="btn accent full" type="submit">1 Seans Tamamlandı Olarak İşle</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3B: SET NEXT SESSION SPECIALIST -->
+  <div id="next-staff-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Sonraki Seans Uzmanı</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="next-staff-modal">Kapat</button>
+      </div>
+      <p id="next-staff-info" class="muted small" style="margin-top:0;"></p>
+      <form id="next-staff-form" class="form-stack">
+        <input type="hidden" id="next-staff-pkg-id" />
+        <label>Bir Sonraki Seansa Girecek Uzman
+          <select id="next-staff-select" data-staff-select="next-staff-manual"></select>
+        </label>
+        <input id="next-staff-manual" class="hidden" placeholder="Uzman adını yazın (Örn: Elif Hanım)" />
+        <div class="muted small">Yalnızca bir sonraki seans için geçerlidir; seans işlendiğinde otomatik temizlenir ve paketin genel sorumlu uzmanını bozmaz.</div>
+        <button class="btn primary full" type="submit">Sonraki Seans Uzmanını Kaydet</button>
       </form>
     </div>
   </div>

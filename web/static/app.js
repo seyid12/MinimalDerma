@@ -597,12 +597,35 @@ document.addEventListener('DOMContentLoaded', () => {
     const note = $('#use-session-note').value.trim();
     try {
       const staffName = await resolveStaffPickerValue('#use-session-staff-select', '#use-session-staff-manual');
+      const nextWrap = $('#use-session-next-staff-wrap');
+      const nextSessionStaff = nextWrap && !nextWrap.classList.contains('hidden')
+        ? await resolveStaffPickerValue('#use-session-next-staff-select', '#use-session-next-staff-manual')
+        : '';
       const res = await api(`/api/v1/packages/${pkgId}/use-session`, {
         method: 'POST',
-        body: JSON.stringify({ note, staff_name: staffName }),
+        body: JSON.stringify({ note, staff_name: staffName, next_session_staff_name: nextSessionStaff }),
       });
       $('#use-session-modal').classList.add('hidden');
-      showToast(staffName ? `${res.session_no}. seans (${staffName}) işlendi.` : `${res.session_no}. seans işlendi.`);
+      const msg = staffName ? `${res.session_no}. seans (${staffName}) işlendi.` : `${res.session_no}. seans işlendi.`;
+      showToast(nextSessionStaff ? `${msg} Sonraki seans uzmanı: ${nextSessionStaff}` : msg);
+      await loadAllData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#next-staff-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pkgId = $('#next-staff-pkg-id').value;
+    if (!pkgId) return;
+    try {
+      const nextStaff = await resolveStaffPickerValue('#next-staff-select', '#next-staff-manual');
+      await api(`/api/v1/packages/${pkgId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ next_session_staff_name: nextStaff }),
+      });
+      $('#next-staff-modal').classList.add('hidden');
+      showToast(nextStaff ? `Sonraki seans uzmanı "${nextStaff}" olarak kaydedildi.` : 'Sonraki seans özel uzman isteği temizlendi.');
       await loadAllData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -1347,6 +1370,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } else if (action === 'open-use-session') {
       openUseSessionModal(el.dataset.id);
+    } else if (action === 'open-next-staff') {
+      openNextStaffModal(el.dataset.id);
     } else if (action === 'edit-package') {
       openEditPackageModal(el.dataset.id);
     } else if (action === 'edit-bundle') {

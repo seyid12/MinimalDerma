@@ -487,9 +487,10 @@ func (h *Handler) ListPackageEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 type useSessionRequest struct {
-	Note      string   `json:"note,omitempty"`
-	ZoneNames []string `json:"zone_names,omitempty"`
-	StaffName string   `json:"staff_name,omitempty"`
+	Note                 string   `json:"note,omitempty"`
+	ZoneNames            []string `json:"zone_names,omitempty"`
+	StaffName            string   `json:"staff_name,omitempty"`
+	NextSessionStaffName string   `json:"next_session_staff_name,omitempty"`
 }
 
 type customerSessionItemDTO struct {
@@ -561,18 +562,24 @@ func (h *Handler) UsePackageSession(w http.ResponseWriter, r *http.Request) {
 			zones = unmarshalZoneNames(rawPkgZones)
 		}
 
+		nextSessionStaff := strings.TrimSpace(req.NextSessionStaffName)
+		if newRemaining == 0 {
+			nextSessionStaff = ""
+		}
+
 		var rawZonesOut []byte
 		if err := tx.QueryRow(r.Context(), `
 			UPDATE packages
 			SET remaining_sessions = $1,
-			    status = $2
+			    status = $2,
+			    next_session_staff_name = $5
 			WHERE id = $3 AND tenant_id = $4
 			RETURNING id, tenant_id, customer_id, service_id, sub_type, total_sessions, remaining_sessions,
-			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, created_at
-		`, newRemaining, newStatus, pkgID, claims.TenantID).Scan(
+			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name, created_at
+		`, newRemaining, newStatus, pkgID, claims.TenantID, nextSessionStaff).Scan(
 			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID, &updated.SubType,
 			&updated.TotalSessions, &updated.RemainingSessions,
-			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.CreatedAt,
+			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.AssignedStaffName, &updated.NextSessionStaffName, &updated.CreatedAt,
 		); err != nil {
 			return err
 		}
@@ -790,10 +797,11 @@ type updatePackageRequest struct {
 	HasZoneNames      bool                      `json:"has_zone_names,omitempty"`
 	TotalSessions     *int                      `json:"total_sessions,omitempty"`
 	RemainingSessions *int                      `json:"remaining_sessions,omitempty"`
-	PackagePrice      *float64                  `json:"package_price,omitempty"`
-	AssignedStaffName *string                   `json:"assigned_staff_name,omitempty"`
-	HasProductItems   bool                      `json:"has_product_items,omitempty"`
-	ProductItems      []finance.ProductSaleItem `json:"product_items,omitempty"`
+	PackagePrice         *float64                  `json:"package_price,omitempty"`
+	AssignedStaffName    *string                   `json:"assigned_staff_name,omitempty"`
+	NextSessionStaffName *string                   `json:"next_session_staff_name,omitempty"`
+	HasProductItems      bool                      `json:"has_product_items,omitempty"`
+	ProductItems         []finance.ProductSaleItem `json:"product_items,omitempty"`
 }
 
 // summarizeBundleTx returns the combined description and total price of all active/completed packages in a bundle.
@@ -869,14 +877,15 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 			curPrice         float64
 			curStatus        string
 			curAssignedStaff string
+			curNextStaff     string
 			rawZones         []byte
 		)
 		if err := tx.QueryRow(r.Context(), `
-			SELECT service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price::float8, status, zone_names, assigned_staff_name
+			SELECT service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price::float8, status, zone_names, assigned_staff_name, next_session_staff_name
 			FROM packages
 			WHERE id = $1 AND tenant_id = $2
 			FOR UPDATE
-		`, pkgID, claims.TenantID).Scan(&curServiceID, &curSubType, &curBundleID, &curTotal, &curRem, &curPrice, &curStatus, &rawZones, &curAssignedStaff); err != nil {
+		`, pkgID, claims.TenantID).Scan(&curServiceID, &curSubType, &curBundleID, &curTotal, &curRem, &curPrice, &curStatus, &rawZones, &curAssignedStaff, &curNextStaff); err != nil {
 			return err
 		}
 
@@ -930,6 +939,12 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 		if req.AssignedStaffName != nil {
 			curAssignedStaff = strings.TrimSpace(*req.AssignedStaffName)
 		}
+		if req.NextSessionStaffName != nil {
+			curNextStaff = strings.TrimSpace(*req.NextSessionStaffName)
+		}
+		if curRem == 0 {
+			curNextStaff = ""
+		}
 
 		zonesJSON, _ := json.Marshal(zones)
 		var rawZonesOut []byte
@@ -942,14 +957,15 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 			    remaining_sessions = $5,
 			    package_price = $6,
 			    status = $7,
-			    assigned_staff_name = $10
+			    assigned_staff_name = $10,
+			    next_session_staff_name = $11
 			WHERE id = $8 AND tenant_id = $9
 			RETURNING id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, created_at
-		`, curServiceID, curSubType, zonesJSON, curTotal, curRem, curPrice, curStatus, pkgID, claims.TenantID, curAssignedStaff).Scan(
+			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name, created_at
+		`, curServiceID, curSubType, zonesJSON, curTotal, curRem, curPrice, curStatus, pkgID, claims.TenantID, curAssignedStaff, curNextStaff).Scan(
 			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID, &updated.SubType, &updated.BundleID,
 			&updated.TotalSessions, &updated.RemainingSessions,
-			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.AssignedStaffName, &updated.CreatedAt,
+			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.AssignedStaffName, &updated.NextSessionStaffName, &updated.CreatedAt,
 		); err != nil {
 			return err
 		}

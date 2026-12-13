@@ -662,13 +662,15 @@ async function renderCustomerDetail(customerId) {
           <div>
             <strong>${escapeHTML(formatPackageServiceName(p, svcMap))}</strong>
             ${p.assigned_staff_name ? `<span class="badge neutral" style="margin-left:6px;">Personel: ${escapeHTML(p.assigned_staff_name)}</span>` : ''}
+            ${p.next_session_staff_name && Number(p.remaining_sessions || 0) > 0 ? `<span class="badge pending" style="margin-left:6px;">Sonraki Seans: ${escapeHTML(p.next_session_staff_name)}</span>` : ''}
             ${zonesTxt ? `<div class="muted small">${escapeHTML(zonesTxt)}</div>` : ''}
             <div class="muted small" style="margin-top:2px;">${used} / ${p.total_sessions} seans yapıldı • <strong>${p.remaining_sessions} kalan</strong>${escapeHTML(priceTxt)}</div>
           </div>
         </div>
         <div class="pill-row">
           ${canUse
-            ? `<button type="button" class="btn xs accent" data-action="open-use-session" data-id="${escapeHTML(p.id)}">+ Seans İşle</button>`
+            ? `<button type="button" class="btn xs accent" data-action="open-use-session" data-id="${escapeHTML(p.id)}">+ Seans İşle</button>
+               <button type="button" class="btn xs ghost" data-action="open-next-staff" data-id="${escapeHTML(p.id)}" title="Sadece bir sonraki seans için farklı veya özel uzman belirle">Sonraki Uzman</button>`
             : doneBadge}
           <button type="button" class="btn xs ghost" data-action="edit-package" data-id="${escapeHTML(p.id)}">Düzenle</button>
           <button type="button" class="btn xs danger-outline" data-action="delete-package" data-id="${escapeHTML(p.id)}">Sil</button>
