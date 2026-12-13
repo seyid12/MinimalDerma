@@ -61,7 +61,17 @@ func TestEmbeddedStaticAssetsAndScriptIntegrity(t *testing.T) {
 		}
 	}
 
-	// 2. Verify zero inline event handlers in any embedded file under static/
+	// 2. Verify brand logo & favicon assets serve cleanly
+	for _, asset := range []string{"/logo.png", "/favicon.png", "/favicon.ico"} {
+		aReq := httptest.NewRequest(http.MethodGet, asset, nil)
+		aRec := httptest.NewRecorder()
+		handler.ServeHTTP(aRec, aReq)
+		if aRec.Code != http.StatusOK || aRec.Body.Len() == 0 {
+			t.Fatalf("GET %s: expected 200 non-empty asset, got status=%d bytes=%d", asset, aRec.Code, aRec.Body.Len())
+		}
+	}
+
+	// 3. Verify zero inline event handlers in any embedded file under static/
 	inlineRe := regexp.MustCompile(`on(click|change|submit|input|error|load)=`)
 	if err := fs.WalkDir(staticFS, "static", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

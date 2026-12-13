@@ -110,6 +110,27 @@ body {
   background: var(--accent);
   flex-shrink: 0;
 }
+.brand-logo {
+  display: block;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #111111;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+[data-theme="dark"] .brand-logo {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.auth-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.topbar-logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
 .auth-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
