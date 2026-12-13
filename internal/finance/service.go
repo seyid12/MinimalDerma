@@ -139,6 +139,10 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 				zonesJSON = []byte("[]")
 			}
 			subType := strings.TrimSpace(it.SubType)
+			assignedStaff := strings.TrimSpace(it.AssignedStaffName)
+			if assignedStaff == "" {
+				assignedStaff = strings.TrimSpace(in.AssignedStaffName)
+			}
 			itemPrice := Round2(it.PackagePrice)
 			if len(items) == 1 && itemPrice <= 0 && productsTotal <= 0 {
 				itemPrice = totalPrice
@@ -148,11 +152,11 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 			if err := tx.QueryRow(ctx, `
 				INSERT INTO packages (
 					tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-					package_price, unit_list_price_snapshot, status, zone_names
+					package_price, unit_list_price_snapshot, status, zone_names, assigned_staff_name
 				)
-				VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, 'active', $9::jsonb)
+				VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, 'active', $9::jsonb, $10)
 				RETURNING id
-			`, tenantID, in.CustomerID, it.ServiceID, subType, bundlePtr, it.TotalSessions, itemPrice, Round2(listPrice), zonesJSON).Scan(&pkgID); err != nil {
+			`, tenantID, in.CustomerID, it.ServiceID, subType, bundlePtr, it.TotalSessions, itemPrice, Round2(listPrice), zonesJSON, assignedStaff).Scan(&pkgID); err != nil {
 				return fmt.Errorf("insert package: %w", err)
 			}
 			createdPkgIDs = append(createdPkgIDs, pkgID)

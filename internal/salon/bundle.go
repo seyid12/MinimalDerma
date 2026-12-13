@@ -27,12 +27,14 @@ type updateBundleItemRequest struct {
 	TotalSessions     int        `json:"total_sessions"`
 	RemainingSessions *int       `json:"remaining_sessions,omitempty"`
 	PackagePrice      float64    `json:"package_price"`
+	AssignedStaffName string     `json:"assigned_staff_name,omitempty"`
 }
 
 type updateBundleRequest struct {
-	Items           []updateBundleItemRequest `json:"items"`
-	HasProductItems bool                      `json:"has_product_items,omitempty"`
-	ProductItems    []finance.ProductSaleItem `json:"product_items,omitempty"`
+	Items             []updateBundleItemRequest `json:"items"`
+	AssignedStaffName *string                   `json:"assigned_staff_name,omitempty"`
+	HasProductItems   bool                      `json:"has_product_items,omitempty"`
+	ProductItems      []finance.ProductSaleItem `json:"product_items,omitempty"`
 }
 
 // UpdateBundle handles PUT /api/v1/packages/bundles/{bundleId}.
@@ -127,6 +129,10 @@ func (h *Handler) UpdateBundle(w http.ResponseWriter, r *http.Request) {
 			zones := normalizeZoneNames(it.ZoneNames)
 			zonesJSON, _ := json.Marshal(zones)
 			subType := strings.TrimSpace(it.SubType)
+			assignedStaff := strings.TrimSpace(it.AssignedStaffName)
+			if assignedStaff == "" && req.AssignedStaffName != nil {
+				assignedStaff = strings.TrimSpace(*req.AssignedStaffName)
+			}
 			price := finance.Round2(it.PackagePrice)
 
 			if it.ID != nil {
@@ -151,14 +157,15 @@ func (h *Handler) UpdateBundle(w http.ResponseWriter, r *http.Request) {
 						    total_sessions = $4,
 						    remaining_sessions = $5,
 						    package_price = $6,
-						    status = $7
+						    status = $7,
+						    assigned_staff_name = CASE WHEN $10::boolean THEN $11 ELSE assigned_staff_name END
 						WHERE id = $8 AND tenant_id = $9
 						RETURNING id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-						          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, created_at
-					`, it.ServiceID, subType, zonesJSON, it.TotalSessions, rem, price, nextStatus, *it.ID, claims.TenantID).Scan(
+						          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, created_at
+					`, it.ServiceID, subType, zonesJSON, it.TotalSessions, rem, price, nextStatus, *it.ID, claims.TenantID, req.AssignedStaffName != nil || it.AssignedStaffName != "", assignedStaff).Scan(
 						&dto.ID, &dto.TenantID, &dto.CustomerID, &dto.ServiceID, &dto.SubType, &dto.BundleID,
 						&dto.TotalSessions, &dto.RemainingSessions,
-						&dto.PackagePrice, &dto.UnitListPriceSnapshot, &dto.Status, &rawZones, &dto.CreatedAt,
+						&dto.PackagePrice, &dto.UnitListPriceSnapshot, &dto.Status, &rawZones, &dto.AssignedStaffName, &dto.CreatedAt,
 					); err != nil {
 						return err
 					}
@@ -184,15 +191,15 @@ func (h *Handler) UpdateBundle(w http.ResponseWriter, r *http.Request) {
 			if err := tx.QueryRow(r.Context(), `
 				INSERT INTO packages (
 					tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-					package_price, unit_list_price_snapshot, status, zone_names
+					package_price, unit_list_price_snapshot, status, zone_names, assigned_staff_name
 				)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
 				RETURNING id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-				          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, created_at
-			`, claims.TenantID, customerID, it.ServiceID, subType, bundleID, it.TotalSessions, rem, price, listPrice, nextStatus, zonesJSON).Scan(
+				          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, created_at
+			`, claims.TenantID, customerID, it.ServiceID, subType, bundleID, it.TotalSessions, rem, price, listPrice, nextStatus, zonesJSON, assignedStaff).Scan(
 				&dto.ID, &dto.TenantID, &dto.CustomerID, &dto.ServiceID, &dto.SubType, &dto.BundleID,
 				&dto.TotalSessions, &dto.RemainingSessions,
-				&dto.PackagePrice, &dto.UnitListPriceSnapshot, &dto.Status, &rawZones, &dto.CreatedAt,
+				&dto.PackagePrice, &dto.UnitListPriceSnapshot, &dto.Status, &rawZones, &dto.AssignedStaffName, &dto.CreatedAt,
 			); err != nil {
 				return err
 			}

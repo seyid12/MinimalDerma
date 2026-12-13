@@ -442,19 +442,35 @@
           </div>
         </div>
 
-        <div class="card" style="margin-top:18px;">
-          <div class="card-header">
-            <div>
-              <h3>Satılık Ürün Listesi <span class="muted small">(Opsiyonel)</span></h3>
-              <div class="muted small">Sık sattığınız krem, serum, güneş kremi gibi ürünleri buraya ekleyebilir veya satış anında elle yazabilirsiniz.</div>
+        <div class="two-col" style="margin-top:18px;">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Personel / Uzmanlar</h3>
+                <div class="muted small">Seanslara giren estetisyen ve uzmanları buradan tanımlayın; müşteri özel personel tercihi ve seans atamasında otomatik listelenir.</div>
+              </div>
             </div>
+            <form id="staff-form" class="inline-form" style="margin-bottom:12px;">
+              <input name="name" placeholder="Personel adı (Örn: Elif Hanım, Zeynep)" required style="flex:1;" />
+              <button class="btn primary" type="submit">Personel Ekle</button>
+            </form>
+            <div id="staff-list" class="pill-row"></div>
           </div>
-          <form id="product-form" class="inline-form" style="margin-bottom:12px;">
-            <input name="name" placeholder="Ürün adı (Örn: Güneş Kremi SPF 50)" required style="flex:2;" />
-            <input name="default_price" type="number" min="0" step="0.01" placeholder="Varsayılan Fiyat (₺)" style="max-width:170px;" />
-            <button class="btn primary" type="submit">Ürün Ekle</button>
-          </form>
-          <div id="products-list" class="pill-row"></div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Satılık Ürün Listesi <span class="muted small">(Opsiyonel)</span></h3>
+                <div class="muted small">Sık sattığınız krem, serum, güneş kremi gibi ürünleri buraya ekleyebilir veya satış anında elle yazabilirsiniz.</div>
+              </div>
+            </div>
+            <form id="product-form" class="inline-form" style="margin-bottom:12px;">
+              <input name="name" placeholder="Ürün adı (Örn: Güneş Kremi SPF 50)" required style="flex:2;" />
+              <input name="default_price" type="number" min="0" step="0.01" placeholder="Varsayılan Fiyat (₺)" style="max-width:170px;" />
+              <button class="btn primary" type="submit">Ürün Ekle</button>
+            </form>
+            <div id="products-list" class="pill-row"></div>
+          </div>
         </div>
 
         <div class="card" style="margin-top:18px;">
@@ -510,6 +526,10 @@
         <label>Telefon
           <input name="phone" placeholder="+905551234567" required />
         </label>
+        <label>Özel / Tercih Edilen Personel (Opsiyonel)
+          <select id="new-cust-staff-select" data-staff-select="new-cust-staff-manual"></select>
+        </label>
+        <input id="new-cust-staff-manual" class="hidden" placeholder="Yeni personel adını yazın (Örn: Elif Hanım)" />
         <label>Cilt Tipi / Not (Opsiyonel)
           <input name="skin_type_notes" placeholder="Örn: Hassas cilt, Tip III" />
         </label>
@@ -537,6 +557,11 @@
           <button type="button" id="add-sale-product-btn" class="btn xs ghost">+ Pakete Ürün Ekle</button>
         </div>
         <div id="sale-products-list" class="stack-list"></div>
+
+        <label>Seanslara Girecek / Sorumlu Personel (Opsiyonel)
+          <select id="sale-staff-select" data-staff-select="sale-staff-manual"></select>
+        </label>
+        <input id="sale-staff-manual" class="hidden" placeholder="Yeni personel adını yazın (Örn: Elif Hanım)" />
 
         <div class="sale-total-bar">
           <span class="small muted">Toplam Paket Ücreti</span>
@@ -582,6 +607,11 @@
       <p id="use-session-info" class="muted small" style="margin-top:0;"></p>
       <form id="use-session-form" class="form-stack">
         <input type="hidden" id="use-session-pkg-id" />
+        <label>Bu Seansa Giren Personel
+          <select id="use-session-staff-select" data-staff-select="use-session-staff-manual"></select>
+        </label>
+        <input id="use-session-staff-manual" class="hidden" placeholder="Personel adını yazın (Örn: Elif Hanım)" />
+        <div id="use-session-staff-hint" class="muted small hidden"></div>
         <label>Seans Notu (Opsiyonel)
           <input id="use-session-note" placeholder="Örn: 16 Joule, tüm bacak + koltuk altı yapıldı" />
         </label>
@@ -672,6 +702,10 @@
         <label>Ev Adresi
           <input name="address" id="edit-cust-address" placeholder="Sözleşme ve onam formlarında otomatik dolar" />
         </label>
+        <label>Özel / Tercih Edilen Personel (Opsiyonel)
+          <select id="edit-cust-staff-select" data-staff-select="edit-cust-staff-manual"></select>
+        </label>
+        <input id="edit-cust-staff-manual" class="hidden" placeholder="Yeni personel adını yazın (Örn: Elif Hanım)" />
         <div class="grid-3">
           <label>Cilt Tipi / Not
             <input name="skin_type_notes" id="edit-cust-skin" placeholder="Örn: Karma, Tip III" />
@@ -759,6 +793,10 @@
             <input id="edit-pkg-price" type="number" min="0" step="0.01" required />
           </label>
         </div>
+        <label>Seanslara Girecek / Sorumlu Personel (Opsiyonel)
+          <select id="edit-pkg-staff-select" data-staff-select="edit-pkg-staff-manual"></select>
+        </label>
+        <input id="edit-pkg-staff-manual" class="hidden" placeholder="Yeni personel adını yazın" />
         <div class="sale-items-head" style="margin-top:4px;">
           <span class="small muted" style="font-weight:600;">Paket İçi Ürünler (Opsiyonel)</span>
           <button type="button" id="add-edit-pkg-product-btn" class="btn xs ghost">+ Pakete Ürün Ekle</button>
@@ -791,6 +829,11 @@
         </div>
         <div id="edit-bundle-products-list" class="stack-list"></div>
 
+        <label>Seanslara Girecek / Sorumlu Personel (Opsiyonel)
+          <select id="edit-bundle-staff-select" data-staff-select="edit-bundle-staff-manual"></select>
+        </label>
+        <input id="edit-bundle-staff-manual" class="hidden" placeholder="Yeni personel adını yazın" />
+
         <div class="sale-total-bar">
           <span class="small muted">Toplam Paket Ücreti</span>
           <strong id="edit-bundle-total-display" style="font-size:1.1rem;">0,00 ₺</strong>
@@ -814,6 +857,10 @@
         <label>Seans Tarihi
           <input id="edit-sess-date" type="date" required />
         </label>
+        <label>Seansa Giren Personel (Opsiyonel)
+          <select id="edit-sess-staff-select" data-staff-select="edit-sess-staff-manual"></select>
+        </label>
+        <input id="edit-sess-staff-manual" class="hidden" placeholder="Personel adını yazın" />
         <label>Seans Notu
           <input id="edit-sess-note" placeholder="Örn: 16 Joule, tüm bacak yapıldı" />
         </label>

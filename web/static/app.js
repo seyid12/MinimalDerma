@@ -126,7 +126,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('#open-new-cust-btn').addEventListener('click', () => {
     $('#customer-form').reset();
+    populateStaffPicker('#new-cust-staff-select', '#new-cust-staff-manual', '', '— Belirtilmedi (Fark Etmez) —');
     $('#new-customer-modal').classList.remove('hidden');
+  });
+
+  document.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-staff-select]');
+    if (!sel) return;
+    const manualId = sel.dataset.staffSelect;
+    const manualEl = manualId ? document.getElementById(manualId) : null;
+    if (!manualEl) return;
+    const isManual = sel.value === MANUAL_OPTION;
+    manualEl.classList.toggle('hidden', !isManual);
+    if (isManual) manualEl.focus();
+    else manualEl.value = '';
   });
 
   $('#back-to-customers-btn').addEventListener('click', () => {
@@ -369,14 +382,16 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#customer-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const payload = {
-      full_name: String(fd.get('full_name') || '').trim(),
-      phone: normalizePhoneE164(fd.get('phone')),
-      skin_type_notes: String(fd.get('skin_type_notes') || '').trim(),
-      whatsapp_opt_in: true,
-      email_opt_in: false,
-    };
     try {
+      const preferredStaff = await resolveStaffPickerValue('#new-cust-staff-select', '#new-cust-staff-manual');
+      const payload = {
+        full_name: String(fd.get('full_name') || '').trim(),
+        phone: normalizePhoneE164(fd.get('phone')),
+        skin_type_notes: String(fd.get('skin_type_notes') || '').trim(),
+        preferred_staff_name: preferredStaff,
+        whatsapp_opt_in: true,
+        email_opt_in: false,
+      };
       const created = await api('/api/v1/customers', { method: 'POST', body: JSON.stringify(payload) });
       $('#new-customer-modal').classList.add('hidden');
       showToast('Müşteri eklendi.');
@@ -493,6 +508,8 @@ document.addEventListener('DOMContentLoaded', () => {
         throw new Error('Peşinat toplam paket ücretinden fazla olamaz.');
       }
 
+      const assignedStaff = await resolveStaffPickerValue('#sale-staff-select', '#sale-staff-manual');
+
       let createdRec = null;
       let createdPkgsDirect = [];
       if (totalPrice > 0) {
@@ -506,6 +523,7 @@ document.addEventListener('DOMContentLoaded', () => {
           method: 'POST',
           body: JSON.stringify({
             customer_id: state.selectedCustomerId,
+            assigned_staff_name: assignedStaff,
             items: resolvedItems,
             product_items: resolvedProducts,
             package_price: totalPrice,
@@ -533,6 +551,7 @@ document.addEventListener('DOMContentLoaded', () => {
               total_sessions: it.total_sessions,
               package_price: 0,
               zone_names: it.zone_names,
+              assigned_staff_name: assignedStaff,
             }),
           });
           if (p) createdPkgsDirect.push(p);
@@ -577,12 +596,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const pkgId = $('#use-session-pkg-id').value;
     const note = $('#use-session-note').value.trim();
     try {
+      const staffName = await resolveStaffPickerValue('#use-session-staff-select', '#use-session-staff-manual');
       const res = await api(`/api/v1/packages/${pkgId}/use-session`, {
         method: 'POST',
-        body: JSON.stringify({ note }),
+        body: JSON.stringify({ note, staff_name: staffName }),
       });
       $('#use-session-modal').classList.add('hidden');
-      showToast(`${res.session_no}. seans işlendi.`);
+      showToast(staffName ? `${res.session_no}. seans (${staffName}) işlendi.` : `${res.session_no}. seans işlendi.`);
       await loadAllData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -753,6 +773,24 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       e.target.reset();
       showToast('Bölge eklendi.');
+      await loadAllData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#staff-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const name = String(fd.get('name') || '').trim();
+    if (!name) return;
+    try {
+      await api('/api/v1/resources', {
+        method: 'POST',
+        body: JSON.stringify({ name, role: 'specialist' }),
+      });
+      e.target.reset();
+      showToast('Personel eklendi.');
       await loadAllData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -1024,10 +1062,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const resolvedProducts = await collectProductRows('#edit-bundle-products-list');
+      const assignedStaff = await resolveStaffPickerValue('#edit-bundle-staff-select', '#edit-bundle-staff-manual');
       await api(`/api/v1/packages/bundles/${bundleId}`, {
         method: 'PUT',
         body: JSON.stringify({
           items,
+          assigned_staff_name: assignedStaff,
           has_product_items: true,
           product_items: resolvedProducts,
         }),
@@ -1079,6 +1119,7 @@ document.addEventListener('DOMContentLoaded', () => {
         hasZones: zones.length > 0,
       });
       const resolvedProducts = await collectProductRows('#edit-pkg-products-list');
+      const assignedStaff = await resolveStaffPickerValue('#edit-pkg-staff-select', '#edit-pkg-staff-manual');
       await api(`/api/v1/packages/${pkgId}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -1089,6 +1130,7 @@ document.addEventListener('DOMContentLoaded', () => {
           total_sessions: total,
           remaining_sessions: rem,
           package_price: Number($('#edit-pkg-price').value || 0),
+          assigned_staff_name: assignedStaff,
           has_product_items: true,
           product_items: resolvedProducts,
         }),
@@ -1110,10 +1152,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!state.selectedCustomerId) return;
     const eventId = $('#edit-sess-id').value;
     try {
+      const staffName = await resolveStaffPickerValue('#edit-sess-staff-select', '#edit-sess-staff-manual');
       await api(`/api/v1/customers/${state.selectedCustomerId}/sessions/${eventId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           session_date: $('#edit-sess-date').value,
+          staff_name: staffName,
           note: $('#edit-sess-note').value.trim(),
         }),
       });
@@ -1153,6 +1197,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!state.selectedCustomerId) return;
     const fd = new FormData(e.target);
     try {
+      const preferredStaff = await resolveStaffPickerValue('#edit-cust-staff-select', '#edit-cust-staff-manual');
       await api(`/api/v1/customers/${state.selectedCustomerId}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -1162,6 +1207,7 @@ document.addEventListener('DOMContentLoaded', () => {
           skin_type_notes: String(fd.get('skin_type_notes') || '').trim(),
           hair_type: String(fd.get('hair_type') || '').trim(),
           skin_concern: String(fd.get('skin_concern') || '').trim(),
+          preferred_staff_name: preferredStaff,
         }),
       });
       $('#edit-customer-modal').classList.add('hidden');
@@ -1458,6 +1504,14 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         await api(`/api/v1/products/${el.dataset.id}`, { method: 'DELETE' });
         showToast('Ürün silindi.');
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    } else if (action === 'delete-staff') {
+      try {
+        await api(`/api/v1/resources/${el.dataset.id}`, { method: 'DELETE' });
+        showToast('Personel silindi.');
         await loadAllData();
       } catch (err) {
         showToast(err.message, 'error');

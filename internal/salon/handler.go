@@ -163,40 +163,43 @@ type createCustomerRequest struct {
 	BirthDate     *string `json:"birth_date,omitempty"`
 	Address       string  `json:"address,omitempty"`
 	Occupation    string  `json:"occupation,omitempty"`
-	HairType      string  `json:"hair_type,omitempty"`
-	SkinConcern   string  `json:"skin_concern,omitempty"`
-	WhatsAppOptIn *bool   `json:"whatsapp_opt_in,omitempty"`
-	EmailOptIn    *bool   `json:"email_opt_in,omitempty"`
+	HairType           string  `json:"hair_type,omitempty"`
+	SkinConcern        string  `json:"skin_concern,omitempty"`
+	PreferredStaffName string  `json:"preferred_staff_name,omitempty"`
+	WhatsAppOptIn      *bool   `json:"whatsapp_opt_in,omitempty"`
+	EmailOptIn         *bool   `json:"email_opt_in,omitempty"`
 }
 
 type updateCustomerRequest struct {
-	FullName      *string `json:"full_name,omitempty"`
-	Phone         *string `json:"phone,omitempty"`
-	Email         *string `json:"email,omitempty"`
-	SkinTypeNotes *string `json:"skin_type_notes,omitempty"`
-	TCKimlikNo    *string `json:"tc_kimlik_no,omitempty"`
-	BirthDate     *string `json:"birth_date,omitempty"`
-	Address       *string `json:"address,omitempty"`
-	Occupation    *string `json:"occupation,omitempty"`
-	HairType      *string `json:"hair_type,omitempty"`
-	SkinConcern   *string `json:"skin_concern,omitempty"`
+	FullName           *string `json:"full_name,omitempty"`
+	Phone              *string `json:"phone,omitempty"`
+	Email              *string `json:"email,omitempty"`
+	SkinTypeNotes      *string `json:"skin_type_notes,omitempty"`
+	TCKimlikNo         *string `json:"tc_kimlik_no,omitempty"`
+	BirthDate          *string `json:"birth_date,omitempty"`
+	Address            *string `json:"address,omitempty"`
+	Occupation         *string `json:"occupation,omitempty"`
+	HairType           *string `json:"hair_type,omitempty"`
+	SkinConcern        *string `json:"skin_concern,omitempty"`
+	PreferredStaffName *string `json:"preferred_staff_name,omitempty"`
 }
 
 type customerDTO struct {
-	ID                uuid.UUID `json:"id"`
-	TenantID          uuid.UUID `json:"tenant_id"`
-	FullName          string    `json:"full_name"`
-	Phone             string    `json:"phone"`
-	WAID              *string   `json:"wa_id,omitempty"`
-	Email             *string   `json:"email,omitempty"`
-	SkinTypeNotes     string    `json:"skin_type_notes"`
-	TCKimlikNo        string    `json:"tc_kimlik_no,omitempty"`
-	BirthDate         *string   `json:"birth_date,omitempty"`
-	Address           string    `json:"address,omitempty"`
-	Occupation        string    `json:"occupation,omitempty"`
-	HairType          string    `json:"hair_type,omitempty"`
-	SkinConcern       string    `json:"skin_concern,omitempty"`
-	WhatsAppOptIn     bool      `json:"whatsapp_opt_in"`
+	ID                   uuid.UUID `json:"id"`
+	TenantID             uuid.UUID `json:"tenant_id"`
+	FullName             string    `json:"full_name"`
+	Phone                string    `json:"phone"`
+	WAID                 *string   `json:"wa_id,omitempty"`
+	Email                *string   `json:"email,omitempty"`
+	SkinTypeNotes        string    `json:"skin_type_notes"`
+	TCKimlikNo           string    `json:"tc_kimlik_no,omitempty"`
+	BirthDate            *string   `json:"birth_date,omitempty"`
+	Address              string    `json:"address,omitempty"`
+	Occupation           string    `json:"occupation,omitempty"`
+	HairType             string    `json:"hair_type,omitempty"`
+	SkinConcern          string    `json:"skin_concern,omitempty"`
+	PreferredStaffName   string    `json:"preferred_staff_name,omitempty"`
+	WhatsAppOptIn        bool      `json:"whatsapp_opt_in"`
 	EmailOptIn        bool      `json:"email_opt_in"`
 	TotalSessions        int       `json:"total_sessions"`
 	RemainingSessions    int       `json:"remaining_sessions"`
@@ -280,20 +283,21 @@ func (h *Handler) CreateCustomer(w http.ResponseWriter, r *http.Request) {
 		return tx.QueryRow(r.Context(), `
 			INSERT INTO customers (
 				tenant_id, full_name, phone, wa_id, email, skin_type_notes,
-				tc_kimlik_no, birth_date, address, occupation, hair_type, skin_concern,
+				tc_kimlik_no, birth_date, address, occupation, hair_type, skin_concern, preferred_staff_name,
 				whatsapp_opt_in, email_opt_in
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, $10, $11, $12, $13, $14)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, $10, $11, $12, $13, $14, $15)
 			RETURNING id, tenant_id, full_name, phone, wa_id, email, skin_type_notes,
-			          tc_kimlik_no, to_char(birth_date, 'YYYY-MM-DD'), address, occupation, hair_type, skin_concern,
+			          tc_kimlik_no, to_char(birth_date, 'YYYY-MM-DD'), address, occupation, hair_type, skin_concern, preferred_staff_name,
 			          whatsapp_opt_in, email_opt_in, created_at
 		`, claims.TenantID, req.FullName, req.Phone, waIDPtr, emailPtr, strings.TrimSpace(req.SkinTypeNotes),
 			strings.TrimSpace(req.TCKimlikNo), birthDatePtr, strings.TrimSpace(req.Address),
 			strings.TrimSpace(req.Occupation), strings.TrimSpace(req.HairType), strings.TrimSpace(req.SkinConcern),
+			strings.TrimSpace(req.PreferredStaffName),
 			waOptIn, emailOptIn,
 		).Scan(
 			&c.ID, &c.TenantID, &c.FullName, &c.Phone, &c.WAID, &c.Email, &c.SkinTypeNotes,
-			&c.TCKimlikNo, &c.BirthDate, &c.Address, &c.Occupation, &c.HairType, &c.SkinConcern,
+			&c.TCKimlikNo, &c.BirthDate, &c.Address, &c.Occupation, &c.HairType, &c.SkinConcern, &c.PreferredStaffName,
 			&c.WhatsAppOptIn, &c.EmailOptIn, &c.CreatedAt,
 		)
 	})
@@ -374,7 +378,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 			),
 			enriched AS (
 				SELECT c.id, c.tenant_id, c.full_name, c.phone, c.wa_id, c.email, c.skin_type_notes,
-				       c.tc_kimlik_no, to_char(c.birth_date, 'YYYY-MM-DD') AS birth_date, c.address, c.occupation, c.hair_type, c.skin_concern,
+				       c.tc_kimlik_no, to_char(c.birth_date, 'YYYY-MM-DD') AS birth_date, c.address, c.occupation, c.hair_type, c.skin_concern, c.preferred_staff_name,
 				       c.whatsapp_opt_in, c.email_opt_in, c.no_show_count, c.is_blacklisted, c.blacklist_reason, c.created_at,
 				       COALESCE(p.pkg_count, 0)::int AS pkg_count,
 				       COALESCE(p.total_sessions, 0)::int AS total_sessions,
@@ -451,7 +455,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 
 		selectSQL := fmt.Sprintf(`%s
 			SELECT id, tenant_id, full_name, phone, wa_id, email, skin_type_notes,
-			       tc_kimlik_no, birth_date, address, occupation, hair_type, skin_concern,
+			       tc_kimlik_no, birth_date, address, occupation, hair_type, skin_concern, preferred_staff_name,
 			       whatsapp_opt_in, email_opt_in, no_show_count, is_blacklisted, blacklist_reason, created_at,
 			       total_sessions, remaining_sessions, completed_sessions, remaining_balance,
 			       overdue_count, due_today_count, overdue_amount, max_overdue_days, is_archived, pkg_count
@@ -473,7 +477,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 			if err := rows.Scan(
 				&c.ID, &c.TenantID, &c.FullName, &c.Phone, &c.WAID,
 				&c.Email, &c.SkinTypeNotes,
-				&c.TCKimlikNo, &c.BirthDate, &c.Address, &c.Occupation, &c.HairType, &c.SkinConcern,
+				&c.TCKimlikNo, &c.BirthDate, &c.Address, &c.Occupation, &c.HairType, &c.SkinConcern, &c.PreferredStaffName,
 				&c.WhatsAppOptIn, &c.EmailOptIn,
 				&c.NoShowCount, &c.IsBlacklisted, &c.BlacklistReason, &c.CreatedAt,
 				&c.TotalSessions, &c.RemainingSessions, &c.CompletedSessions, &c.RemainingBalance,
@@ -527,7 +531,7 @@ func (h *Handler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
 		return tx.QueryRow(r.Context(), `
 			SELECT c.id, c.tenant_id, c.full_name, c.phone, c.wa_id, c.email, c.skin_type_notes,
-			       c.tc_kimlik_no, to_char(c.birth_date, 'YYYY-MM-DD'), c.address, c.occupation, c.hair_type, c.skin_concern,
+			       c.tc_kimlik_no, to_char(c.birth_date, 'YYYY-MM-DD'), c.address, c.occupation, c.hair_type, c.skin_concern, c.preferred_staff_name,
 			       c.whatsapp_opt_in, c.email_opt_in, c.no_show_count, c.is_blacklisted, c.blacklist_reason, c.created_at,
 			       COALESCE(p.total_sessions, 0)::int,
 			       COALESCE(p.remaining_sessions, 0)::int,
@@ -554,7 +558,7 @@ func (h *Handler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 		`, id, claims.TenantID).Scan(
 			&c.ID, &c.TenantID, &c.FullName, &c.Phone, &c.WAID,
 			&c.Email, &c.SkinTypeNotes,
-			&c.TCKimlikNo, &c.BirthDate, &c.Address, &c.Occupation, &c.HairType, &c.SkinConcern,
+			&c.TCKimlikNo, &c.BirthDate, &c.Address, &c.Occupation, &c.HairType, &c.SkinConcern, &c.PreferredStaffName,
 			&c.WhatsAppOptIn, &c.EmailOptIn,
 			&c.NoShowCount, &c.IsBlacklisted, &c.BlacklistReason, &c.CreatedAt,
 			&c.TotalSessions, &c.RemainingSessions, &c.CompletedSessions, &c.RemainingBalance,
@@ -600,14 +604,14 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 		var cur customerDTO
 		if err := tx.QueryRow(r.Context(), `
 			SELECT id, tenant_id, full_name, phone, wa_id, email, skin_type_notes,
-			       tc_kimlik_no, to_char(birth_date, 'YYYY-MM-DD'), address, occupation, hair_type, skin_concern,
+			       tc_kimlik_no, to_char(birth_date, 'YYYY-MM-DD'), address, occupation, hair_type, skin_concern, preferred_staff_name,
 			       whatsapp_opt_in, email_opt_in, no_show_count, is_blacklisted, blacklist_reason, created_at
 			FROM customers
 			WHERE id = $1 AND tenant_id = $2
 			FOR UPDATE
 		`, id, claims.TenantID).Scan(
 			&cur.ID, &cur.TenantID, &cur.FullName, &cur.Phone, &cur.WAID, &cur.Email, &cur.SkinTypeNotes,
-			&cur.TCKimlikNo, &cur.BirthDate, &cur.Address, &cur.Occupation, &cur.HairType, &cur.SkinConcern,
+			&cur.TCKimlikNo, &cur.BirthDate, &cur.Address, &cur.Occupation, &cur.HairType, &cur.SkinConcern, &cur.PreferredStaffName,
 			&cur.WhatsAppOptIn, &cur.EmailOptIn, &cur.NoShowCount, &cur.IsBlacklisted, &cur.BlacklistReason, &cur.CreatedAt,
 		); err != nil {
 			return err
@@ -673,6 +677,9 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 		if req.SkinConcern != nil {
 			cur.SkinConcern = strings.TrimSpace(*req.SkinConcern)
 		}
+		if req.PreferredStaffName != nil {
+			cur.PreferredStaffName = strings.TrimSpace(*req.PreferredStaffName)
+		}
 
 		if _, err := tx.Exec(r.Context(), `
 			UPDATE customers
@@ -685,10 +692,11 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 			    address = $7,
 			    occupation = $8,
 			    hair_type = $9,
-			    skin_concern = $10
-			WHERE id = $11 AND tenant_id = $12
+			    skin_concern = $10,
+			    preferred_staff_name = $11
+			WHERE id = $12 AND tenant_id = $13
 		`, cur.FullName, cur.Phone, cur.Email, cur.SkinTypeNotes,
-			cur.TCKimlikNo, cur.BirthDate, cur.Address, cur.Occupation, cur.HairType, cur.SkinConcern,
+			cur.TCKimlikNo, cur.BirthDate, cur.Address, cur.Occupation, cur.HairType, cur.SkinConcern, cur.PreferredStaffName,
 			id, claims.TenantID,
 		); err != nil {
 			return err
@@ -1260,13 +1268,14 @@ func (h *Handler) ListResources(w http.ResponseWriter, r *http.Request) {
 // ============================================================================
 
 type createPackageRequest struct {
-	CustomerID    uuid.UUID  `json:"customer_id"`
-	ServiceID     uuid.UUID  `json:"service_id"`
-	SubType       string     `json:"sub_type,omitempty"`
-	BundleID      *uuid.UUID `json:"bundle_id,omitempty"`
-	TotalSessions int        `json:"total_sessions"`
-	PackagePrice  *float64   `json:"package_price,omitempty"`
-	ZoneNames     []string   `json:"zone_names,omitempty"`
+	CustomerID        uuid.UUID  `json:"customer_id"`
+	ServiceID         uuid.UUID  `json:"service_id"`
+	SubType           string     `json:"sub_type,omitempty"`
+	BundleID          *uuid.UUID `json:"bundle_id,omitempty"`
+	TotalSessions     int        `json:"total_sessions"`
+	PackagePrice      *float64   `json:"package_price,omitempty"`
+	ZoneNames         []string   `json:"zone_names,omitempty"`
+	AssignedStaffName string     `json:"assigned_staff_name,omitempty"`
 }
 
 type packageDTO struct {
@@ -1282,6 +1291,7 @@ type packageDTO struct {
 	UnitListPriceSnapshot    float64    `json:"unit_list_price_snapshot"`
 	Status                   string     `json:"status"`
 	ZoneNames                []string   `json:"zone_names"`
+	AssignedStaffName        string     `json:"assigned_staff_name,omitempty"`
 	FrozenAt                 *time.Time `json:"frozen_at,omitempty"`
 	FrozenUntil              *string    `json:"frozen_until,omitempty"`
 	FreezeReason             string     `json:"freeze_reason,omitempty"`
@@ -1322,16 +1332,17 @@ func (h *Handler) CreatePackage(w http.ResponseWriter, r *http.Request) {
 		}
 		zonesJSON := marshalZoneNames(req.ZoneNames)
 		subType := strings.TrimSpace(req.SubType)
+		assignedStaff := strings.TrimSpace(req.AssignedStaffName)
 		var rawZones []byte
 		if err := tx.QueryRow(r.Context(), `
-			INSERT INTO packages (tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price, unit_list_price_snapshot, status, zone_names)
-			VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, 'active', $9::jsonb)
+			INSERT INTO packages (tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price, unit_list_price_snapshot, status, zone_names, assigned_staff_name)
+			VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, 'active', $9::jsonb, $10)
 			RETURNING id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, created_at
-		`, claims.TenantID, req.CustomerID, req.ServiceID, subType, req.BundleID, req.TotalSessions, pkgPrice, listPrice, zonesJSON).Scan(
+			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, created_at
+		`, claims.TenantID, req.CustomerID, req.ServiceID, subType, req.BundleID, req.TotalSessions, pkgPrice, listPrice, zonesJSON, assignedStaff).Scan(
 			&pkg.ID, &pkg.TenantID, &pkg.CustomerID, &pkg.ServiceID, &pkg.SubType, &pkg.BundleID,
 			&pkg.TotalSessions, &pkg.RemainingSessions,
-			&pkg.PackagePrice, &pkg.UnitListPriceSnapshot, &pkg.Status, &rawZones, &pkg.CreatedAt,
+			&pkg.PackagePrice, &pkg.UnitListPriceSnapshot, &pkg.Status, &rawZones, &pkg.AssignedStaffName, &pkg.CreatedAt,
 		); err != nil {
 			return err
 		}
@@ -1385,7 +1396,7 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 			}
 			rows, err = tx.Query(r.Context(), `
 				SELECT id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names,
+				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name,
 				       frozen_at, to_char(frozen_until, 'YYYY-MM-DD'), freeze_reason,
 				       to_char(expires_at, 'YYYY-MM-DD'), transferred_from_package_id, created_at
 				FROM packages
@@ -1401,7 +1412,7 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 			}
 			rows, err = tx.Query(r.Context(), `
 				SELECT id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names,
+				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name,
 				       frozen_at, to_char(frozen_until, 'YYYY-MM-DD'), freeze_reason,
 				       to_char(expires_at, 'YYYY-MM-DD'), transferred_from_package_id, created_at
 				FROM packages
@@ -1421,7 +1432,7 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 			if err := rows.Scan(
 				&p.ID, &p.TenantID, &p.CustomerID, &p.ServiceID, &p.SubType, &p.BundleID,
 				&p.TotalSessions, &p.RemainingSessions,
-				&p.PackagePrice, &p.UnitListPriceSnapshot, &p.Status, &rawZones,
+				&p.PackagePrice, &p.UnitListPriceSnapshot, &p.Status, &rawZones, &p.AssignedStaffName,
 				&p.FrozenAt, &p.FrozenUntil, &p.FreezeReason,
 				&p.ExpiresAt, &p.TransferredFromPackageID, &p.CreatedAt,
 			); err != nil {

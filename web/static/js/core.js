@@ -37,6 +37,7 @@ const state = {
   customers: [],
   services: [],
   products: [],
+  staff: [],
   zones: [],
   packages: [],
   receivables: [],
@@ -549,16 +550,18 @@ async function loadArchivePage() {
 async function loadAllData() {
   if (!state.user) return;
   try {
-    const [sm, svc, prodRes, zonesRes, prof] = await Promise.all([
+    const [sm, svc, prodRes, staffRes, zonesRes, prof] = await Promise.all([
       api('/api/v1/dashboard/summary').catch(() => null),
       api('/api/v1/services'),
       api('/api/v1/products').catch(() => ({ items: [] })),
+      api('/api/v1/resources').catch(() => ({ items: [] })),
       api('/api/v1/zones').catch(() => ({ items: [] })),
       api('/api/v1/settings/profile').catch(() => null),
     ]);
     if (sm) state.summary = sm;
     state.services = svc.items || [];
     state.products = prodRes.items || [];
+    state.staff = (staffRes.items || []).filter((r) => r.role === 'specialist');
     state.zones = zonesRes.items || [];
     state.salonProfile = prof;
 

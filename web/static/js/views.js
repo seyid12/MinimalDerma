@@ -80,7 +80,7 @@ function renderCustomersList() {
             <td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="customers" value="${escapeHTML(c.id)}" /></td>
             <td>
               <strong>${escapeHTML(c.full_name)}</strong>
-              <div class="muted small">${escapeHTML(c.phone)}</div>
+              <div class="muted small">${escapeHTML(c.phone)}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
             </td>
             <td>${sessHTML}</td>
             <td>${payHTML}</td>
@@ -270,12 +270,16 @@ function renderPaymentTxRowHTML(tx) {
 function renderSessionRowHTML(s, includeBulkCb = true) {
   const dt = new Date(s.performed_at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
   const zTxt = s.zone_names && s.zone_names.length ? ` • ${s.zone_names.join(', ')}` : '';
+  const staffBadge = s.staff_name
+    ? `<span class="badge confirmed" style="margin-left:6px;">Personel: ${escapeHTML(s.staff_name)}</span>`
+    : '';
   return `
     <div class="inst-row">
       <div class="row-check-wrap">
         ${includeBulkCb ? `<input type="checkbox" class="bulk-cb" data-bulk-item="detail-sessions" value="${escapeHTML(s.id)}" />` : ''}
         <div>
           <span class="badge neutral">${s.session_no}. Seans / ${s.total_sessions}</span>
+          ${staffBadge}
           <span class="muted small" style="margin-left:6px;">${escapeHTML(dt)}${escapeHTML(zTxt)}</span>
           ${s.note ? `<div class="muted small" style="margin-top:2px;">Not: ${escapeHTML(s.note)}</div>` : ''}
         </div>
@@ -616,6 +620,7 @@ async function renderCustomerDetail(customerId) {
 
   $('#detail-cust-name').textContent = c.full_name;
   const metaParts = [c.phone];
+  if (c.preferred_staff_name) metaParts.push(`Özel Personel: ${c.preferred_staff_name}`);
   if (c.tc_kimlik_no) metaParts.push(`T.C: ${c.tc_kimlik_no}`);
   if (c.birth_date) metaParts.push(`Doğum: ${formatDateTR(c.birth_date)}`);
   if (c.skin_type_notes) metaParts.push(c.skin_type_notes);
@@ -656,6 +661,7 @@ async function renderCustomerDetail(customerId) {
           <input type="checkbox" class="bulk-cb" data-bulk-item="detail-packages" value="${escapeHTML(p.id)}" />
           <div>
             <strong>${escapeHTML(formatPackageServiceName(p, svcMap))}</strong>
+            ${p.assigned_staff_name ? `<span class="badge neutral" style="margin-left:6px;">Personel: ${escapeHTML(p.assigned_staff_name)}</span>` : ''}
             ${zonesTxt ? `<div class="muted small">${escapeHTML(zonesTxt)}</div>` : ''}
             <div class="muted small" style="margin-top:2px;">${used} / ${p.total_sessions} seans yapıldı • <strong>${p.remaining_sessions} kalan</strong>${escapeHTML(priceTxt)}</div>
           </div>
@@ -1125,7 +1131,7 @@ function renderArchiveTab() {
             <td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="archive-customers" value="${escapeHTML(c.id)}" /></td>
             <td>
               <strong>${escapeHTML(c.full_name)}</strong>
-              <div class="muted small">${escapeHTML(c.phone)}</div>
+              <div class="muted small">${escapeHTML(c.phone)}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
             </td>
             <td>${cnt > 0 ? `${cnt} tamamlanan paket` : 'Tamamlanan paketler'} (${Number(c.total_sessions || 0)} seans)</td>
             <td><span class="badge confirmed">Tamamlandı & Ödendi</span></td>
@@ -1177,6 +1183,17 @@ function renderServicesTab() {
           <button type="button" class="btn xs ghost" style="padding:1px 6px;border:0;" data-action="delete-zone" data-id="${escapeHTML(z.id)}" title="Sil">×</button>
         </span>`).join('')
     : '<span class="muted small">Henüz bölge eklenmemiş. "Hazır 14 Bölgeyi Yükle" butonuna basabilirsiniz.</span>';
+
+  const staffListEl = $('#staff-list');
+  if (staffListEl) {
+    staffListEl.innerHTML = state.staff.length
+      ? state.staff.map((st) => `
+          <span class="zone-chip">
+            ${escapeHTML(st.name)}
+            <button type="button" class="btn xs ghost" style="padding:1px 6px;border:0;" data-action="delete-staff" data-id="${escapeHTML(st.id)}" title="Sil">×</button>
+          </span>`).join('')
+      : '<span class="muted small">Henüz personel eklenmemiş. Seanslara giren estetisyen/uzmanları buradan ekleyebilirsiniz.</span>';
+  }
 
   const prodListEl = $('#products-list');
   if (prodListEl) {

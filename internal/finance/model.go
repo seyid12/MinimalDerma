@@ -395,11 +395,12 @@ func CalculatePackageSettlement(
 
 // PackageSaleItemInput represents one service line inside a single- or multi-service package sale.
 type PackageSaleItemInput struct {
-	ServiceID     uuid.UUID `json:"service_id"`
-	SubType       string    `json:"sub_type,omitempty"`
-	TotalSessions int       `json:"total_sessions"`
-	PackagePrice  float64   `json:"package_price"`
-	ZoneNames     []string  `json:"zone_names,omitempty"`
+	ServiceID         uuid.UUID `json:"service_id"`
+	SubType           string    `json:"sub_type,omitempty"`
+	TotalSessions     int       `json:"total_sessions"`
+	PackagePrice      float64   `json:"package_price"`
+	ZoneNames         []string  `json:"zone_names,omitempty"`
+	AssignedStaffName string    `json:"assigned_staff_name,omitempty"`
 }
 
 // ProductSaleItem represents a retail product included inside a package sale.
@@ -477,9 +478,10 @@ type PackageSaleInput struct {
 	ServiceID        uuid.UUID              `json:"service_id,omitempty"`
 	SubType          string                 `json:"sub_type,omitempty"`
 	TotalSessions    int                    `json:"total_sessions,omitempty"`
-	PackagePrice     float64                `json:"package_price,omitempty"`
-	ZoneNames        []string               `json:"zone_names,omitempty"`
-	Items            []PackageSaleItemInput `json:"items,omitempty"`
+	PackagePrice      float64                `json:"package_price,omitempty"`
+	ZoneNames         []string               `json:"zone_names,omitempty"`
+	AssignedStaffName string                 `json:"assigned_staff_name,omitempty"`
+	Items             []PackageSaleItemInput `json:"items,omitempty"`
 	ProductItems     []ProductSaleItem      `json:"product_items,omitempty"`
 	DownPayment      float64                `json:"down_payment"`
 	InstallmentCount int                    `json:"installment_count"`
@@ -502,11 +504,12 @@ func (in PackageSaleInput) NormalizedItems() []PackageSaleItemInput {
 	}
 	return []PackageSaleItemInput{
 		{
-			ServiceID:     in.ServiceID,
-			SubType:       in.SubType,
-			TotalSessions: in.TotalSessions,
-			PackagePrice:  in.PackagePrice,
-			ZoneNames:     in.ZoneNames,
+			ServiceID:         in.ServiceID,
+			SubType:           in.SubType,
+			TotalSessions:     in.TotalSessions,
+			PackagePrice:      in.PackagePrice,
+			ZoneNames:         in.ZoneNames,
+			AssignedStaffName: in.AssignedStaffName,
 		},
 	}
 }

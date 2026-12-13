@@ -333,13 +333,13 @@ func buildRouter(
 				r.Post("/zones", salonHandler.CreateZone)
 				r.Post("/zones/seed-defaults", salonHandler.SeedDefaultZones)
 				r.Delete("/zones/{id}", salonHandler.DeleteZone)
-				r.Post("/resources", salonHandler.CreateResource)
-				r.Delete("/resources/{id}", salonHandler.DeleteResource)
 			})
 
 			// Owner + Reception write & reporting endpoints.
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRoles(auth.RoleSalonOwner, auth.RoleReception))
+				r.Post("/resources", salonHandler.CreateResource)
+				r.Delete("/resources/{id}", salonHandler.DeleteResource)
 				r.Post("/services", salonHandler.CreateService)
 				r.Patch("/services/{id}", salonHandler.UpdateService)
 				r.Post("/products", salonHandler.CreateProduct)

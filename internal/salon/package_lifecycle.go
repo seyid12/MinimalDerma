@@ -489,6 +489,7 @@ func (h *Handler) ListPackageEvents(w http.ResponseWriter, r *http.Request) {
 type useSessionRequest struct {
 	Note      string   `json:"note,omitempty"`
 	ZoneNames []string `json:"zone_names,omitempty"`
+	StaffName string   `json:"staff_name,omitempty"`
 }
 
 type customerSessionItemDTO struct {
@@ -498,6 +499,7 @@ type customerSessionItemDTO struct {
 	SessionNo   int       `json:"session_no"`
 	TotalSess   int       `json:"total_sessions"`
 	ZoneNames   []string  `json:"zone_names"`
+	StaffName   string    `json:"staff_name,omitempty"`
 	Note        string    `json:"note"`
 	PerformedAt time.Time `json:"performed_at"`
 }
@@ -576,11 +578,15 @@ func (h *Handler) UsePackageSession(w http.ResponseWriter, r *http.Request) {
 		}
 		updated.ZoneNames = unmarshalZoneNames(rawZonesOut)
 
-		meta, _ := json.Marshal(map[string]any{
+		metaObj := map[string]any{
 			"session_no":     sessionNo,
 			"total_sessions": totalSess,
 			"zone_names":     zones,
-		})
+		}
+		if stName := strings.TrimSpace(req.StaffName); stName != "" {
+			metaObj["staff_name"] = stName
+		}
+		meta, _ := json.Marshal(metaObj)
 		_, err := tx.Exec(r.Context(), `
 			INSERT INTO package_events (tenant_id, package_id, event_type, note, metadata, created_by)
 			VALUES ($1, $2, 'session_used', $3, $4::jsonb, $5)
@@ -695,9 +701,11 @@ func (h *Handler) ListCustomerSessions(w http.ResponseWriter, r *http.Request) {
 			var meta struct {
 				SessionNo int      `json:"session_no"`
 				ZoneNames []string `json:"zone_names"`
+				StaffName string   `json:"staff_name"`
 			}
 			_ = json.Unmarshal(rawMeta, &meta)
 			it.SessionNo = meta.SessionNo
+			it.StaffName = strings.TrimSpace(meta.StaffName)
 			if meta.ZoneNames != nil {
 				it.ZoneNames = meta.ZoneNames
 			} else {
@@ -783,6 +791,7 @@ type updatePackageRequest struct {
 	TotalSessions     *int                      `json:"total_sessions,omitempty"`
 	RemainingSessions *int                      `json:"remaining_sessions,omitempty"`
 	PackagePrice      *float64                  `json:"package_price,omitempty"`
+	AssignedStaffName *string                   `json:"assigned_staff_name,omitempty"`
 	HasProductItems   bool                      `json:"has_product_items,omitempty"`
 	ProductItems      []finance.ProductSaleItem `json:"product_items,omitempty"`
 }
@@ -852,21 +861,22 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 	var updated packageDTO
 	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
 		var (
-			curServiceID uuid.UUID
-			curSubType   string
-			curBundleID  *uuid.UUID
-			curTotal     int
-			curRem       int
-			curPrice     float64
-			curStatus    string
-			rawZones     []byte
+			curServiceID     uuid.UUID
+			curSubType       string
+			curBundleID      *uuid.UUID
+			curTotal         int
+			curRem           int
+			curPrice         float64
+			curStatus        string
+			curAssignedStaff string
+			rawZones         []byte
 		)
 		if err := tx.QueryRow(r.Context(), `
-			SELECT service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price::float8, status, zone_names
+			SELECT service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price::float8, status, zone_names, assigned_staff_name
 			FROM packages
 			WHERE id = $1 AND tenant_id = $2
 			FOR UPDATE
-		`, pkgID, claims.TenantID).Scan(&curServiceID, &curSubType, &curBundleID, &curTotal, &curRem, &curPrice, &curStatus, &rawZones); err != nil {
+		`, pkgID, claims.TenantID).Scan(&curServiceID, &curSubType, &curBundleID, &curTotal, &curRem, &curPrice, &curStatus, &rawZones, &curAssignedStaff); err != nil {
 			return err
 		}
 
@@ -917,6 +927,10 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 			curStatus = "active"
 		}
 
+		if req.AssignedStaffName != nil {
+			curAssignedStaff = strings.TrimSpace(*req.AssignedStaffName)
+		}
+
 		zonesJSON, _ := json.Marshal(zones)
 		var rawZonesOut []byte
 		if err := tx.QueryRow(r.Context(), `
@@ -927,14 +941,15 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 			    total_sessions = $4,
 			    remaining_sessions = $5,
 			    package_price = $6,
-			    status = $7
+			    status = $7,
+			    assigned_staff_name = $10
 			WHERE id = $8 AND tenant_id = $9
 			RETURNING id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, created_at
-		`, curServiceID, curSubType, zonesJSON, curTotal, curRem, curPrice, curStatus, pkgID, claims.TenantID).Scan(
+			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, created_at
+		`, curServiceID, curSubType, zonesJSON, curTotal, curRem, curPrice, curStatus, pkgID, claims.TenantID, curAssignedStaff).Scan(
 			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID, &updated.SubType, &updated.BundleID,
 			&updated.TotalSessions, &updated.RemainingSessions,
-			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.CreatedAt,
+			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.AssignedStaffName, &updated.CreatedAt,
 		); err != nil {
 			return err
 		}
@@ -1039,6 +1054,7 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 type updateCustomerSessionRequest struct {
 	Note        *string `json:"note,omitempty"`
 	SessionDate *string `json:"session_date,omitempty"` // YYYY-MM-DD
+	StaffName   *string `json:"staff_name,omitempty"`
 }
 
 // UpdateCustomerSession handles PATCH /api/v1/customers/{id}/sessions/{eventId}.
@@ -1111,11 +1127,26 @@ func (h *Handler) UpdateCustomerSession(w http.ResponseWriter, r *http.Request) 
 			newDateStr = parsed.Format("2006-01-02")
 		}
 
+		newMeta := rawMeta
+		if req.StaffName != nil {
+			metaMap := make(map[string]any)
+			_ = json.Unmarshal(rawMeta, &metaMap)
+			stName := strings.TrimSpace(*req.StaffName)
+			if stName != "" {
+				metaMap["staff_name"] = stName
+			} else {
+				delete(metaMap, "staff_name")
+			}
+			if encoded, mErr := json.Marshal(metaMap); mErr == nil {
+				newMeta = encoded
+			}
+		}
+
 		if _, err := tx.Exec(r.Context(), `
 			UPDATE package_events
-			SET note = $1, created_at = $2
+			SET note = $1, created_at = $2, metadata = $5::jsonb
 			WHERE id = $3 AND tenant_id = $4
-		`, newNote, newCreated, eventID, claims.TenantID); err != nil {
+		`, newNote, newCreated, eventID, claims.TenantID, newMeta); err != nil {
 			return err
 		}
 

@@ -495,12 +495,59 @@ function updateSalePreview() {
   }
 }
 
+function populateStaffPicker(selectSel, manualSel, currentVal, emptyLabel = '— Belirtilmedi (Fark Etmez) —') {
+  const sel = $(selectSel);
+  const manual = $(manualSel);
+  if (!sel) return;
+  const cur = String(currentVal || '').trim();
+  const names = (state.staff || []).map((s) => String(s.name || '').trim()).filter(Boolean);
+  const matched = cur
+    ? names.find((n) => n.toLocaleLowerCase('tr-TR') === cur.toLocaleLowerCase('tr-TR'))
+    : null;
+  const isCustom = Boolean(cur && !matched);
+
+  sel.innerHTML = `<option value="">${escapeHTML(emptyLabel)}</option>`
+    + names.map((n) => `<option value="${escapeHTML(n)}" ${matched === n ? 'selected' : ''}>${escapeHTML(n)}</option>`).join('')
+    + `<option value="${MANUAL_OPTION}" ${isCustom ? 'selected' : ''}>+ Listede yok — Manuel personel yaz...</option>`;
+
+  if (manual) {
+    manual.classList.toggle('hidden', !isCustom);
+    manual.value = isCustom ? cur : '';
+  }
+}
+
+async function resolveStaffPickerValue(selectSel, manualSel) {
+  const sel = $(selectSel);
+  const manual = $(manualSel);
+  if (!sel) return '';
+  if (sel.value !== MANUAL_OPTION) {
+    return String(sel.value || '').trim();
+  }
+  const custom = String((manual && manual.value) || '').trim();
+  if (!custom) return '';
+  const exists = (state.staff || []).some((s) => String(s.name || '').trim().toLocaleLowerCase('tr-TR') === custom.toLocaleLowerCase('tr-TR'));
+  if (!exists) {
+    try {
+      const created = await api('/api/v1/resources', {
+        method: 'POST',
+        body: JSON.stringify({ name: custom, role: 'specialist' }),
+      });
+      if (created && created.id) {
+        state.staff.push(created);
+      }
+    } catch (_) {}
+  }
+  return custom;
+}
+
 function openSaleModal() {
   const container = $('#sale-items-list');
   container.innerHTML = '';
   const prodList = $('#sale-products-list');
   if (prodList) prodList.innerHTML = '';
   const firstRow = addSaleItemRow(8, 0);
+  const cust = state.customers.find((x) => x.id === state.selectedCustomerId);
+  populateStaffPicker('#sale-staff-select', '#sale-staff-manual', (cust && cust.preferred_staff_name) || '', '— Müşteri tercihi / Fark Etmez —');
   $('#sale-down').value = '0';
   $('#sale-inst-count').value = '3';
   $('#sale-first-due').value = todayISO(30);
@@ -517,11 +564,28 @@ function openSaleModal() {
 function openUseSessionModal(pkgId) {
   const pkg = state.packages.find((p) => p.id === pkgId);
   if (!pkg) return;
+  const cust = state.customers.find((x) => x.id === pkg.customer_id) || state.selectedCustomer;
   const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
   const nextNo = Number(pkg.total_sessions || 0) - Number(pkg.remaining_sessions || 0) + 1;
   $('#use-session-pkg-id').value = pkg.id;
   $('#use-session-note').value = '';
   $('#use-session-info').textContent = `${formatPackageServiceName(pkg, svcMap)} — ${nextNo}. seans işlenecek (Kalan: ${pkg.remaining_sessions} → ${pkg.remaining_sessions - 1})`;
+
+  const defaultStaff = String(pkg.assigned_staff_name || (cust && cust.preferred_staff_name) || '').trim();
+  populateStaffPicker('#use-session-staff-select', '#use-session-staff-manual', defaultStaff, '— Personel seçilmedi —');
+  const hint = $('#use-session-staff-hint');
+  if (hint) {
+    if (pkg.assigned_staff_name) {
+      hint.textContent = `Bu pakete atanan personel (${pkg.assigned_staff_name}) otomatik seçildi; isterseniz değiştirebilirsiniz.`;
+      hint.classList.remove('hidden');
+    } else if (cust && cust.preferred_staff_name) {
+      hint.textContent = `Müşterinin özel personel tercihi (${cust.preferred_staff_name}) otomatik seçildi; isterseniz değiştirebilirsiniz.`;
+      hint.classList.remove('hidden');
+    } else {
+      hint.textContent = '';
+      hint.classList.add('hidden');
+    }
+  }
   $('#use-session-modal').classList.remove('hidden');
 }
 
@@ -778,6 +842,7 @@ function openEditPackageModal(pkgId) {
   $('#edit-pkg-total').value = Number(pkg.total_sessions || 1);
   $('#edit-pkg-remaining').value = Number(pkg.remaining_sessions || 0);
   $('#edit-pkg-price').value = Number(pkg.package_price || 0);
+  populateStaffPicker('#edit-pkg-staff-select', '#edit-pkg-staff-manual', pkg.assigned_staff_name || '', '— Belirtilmedi (Müşteri tercihi) —');
   renderEditPkgSubTypes(pkg.service_id, pkg.sub_type || '');
   renderEditPkgZones(pkg.service_id, pkg.zone_names || []);
 
@@ -933,6 +998,8 @@ function openEditBundleModal(bundleId) {
   $('#edit-bundle-id').value = bundleId;
   $('#edit-bundle-items-list').innerHTML = '';
   pkgs.forEach((p) => addEditBundleRow(p));
+  const bundleStaff = (pkgs.find((p) => p.assigned_staff_name) || {}).assigned_staff_name || '';
+  populateStaffPicker('#edit-bundle-staff-select', '#edit-bundle-staff-manual', bundleStaff, '— Belirtilmedi (Müşteri tercihi) —');
   const prodList = $('#edit-bundle-products-list');
   if (prodList) {
     prodList.innerHTML = '';
@@ -954,6 +1021,7 @@ function openEditSessionModal(eventId) {
   $('#edit-sess-id').value = s.id;
   $('#edit-sess-info').textContent = `${s.service_name} — ${s.session_no}. Seans / ${s.total_sessions}`;
   $('#edit-sess-date').value = `${y}-${m}-${day}`;
+  populateStaffPicker('#edit-sess-staff-select', '#edit-sess-staff-manual', s.staff_name || '', '— Personel seçilmedi —');
   $('#edit-sess-note').value = s.note || '';
   $('#edit-session-modal').classList.remove('hidden');
 }
@@ -998,6 +1066,7 @@ function openEditCustomerModal() {
   $('#edit-cust-skin').value = c.skin_type_notes || '';
   $('#edit-cust-hair').value = c.hair_type || '';
   $('#edit-cust-concern').value = c.skin_concern || '';
+  populateStaffPicker('#edit-cust-staff-select', '#edit-cust-staff-manual', c.preferred_staff_name || '', '— Belirtilmedi (Fark Etmez) —');
   $('#edit-customer-modal').classList.remove('hidden');
 }
 
