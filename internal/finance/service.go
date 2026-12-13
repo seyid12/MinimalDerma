@@ -1767,23 +1767,20 @@ func (s *Service) DeletePaymentReceipt(ctx context.Context, tenantID, txID uuid.
 // transaction, rolling back installment paid_amounts and recomputing receivable status.
 func (s *Service) DeletePayment(ctx context.Context, tenantID, txID uuid.UUID) error {
 	return s.db.WithTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var (
-			recID   uuid.UUID
-			txType  string
-			txAmt   float64
-		)
+		// Step 1: Resolve parent receivable_id without FOR UPDATE (payment_transactions has UPDATE revoked for salon_app).
+		var recID uuid.UUID
 		if err := tx.QueryRow(ctx, `
-			SELECT receivable_id, tx_type, total_amount::float8
+			SELECT receivable_id
 			FROM payment_transactions
 			WHERE id = $1 AND tenant_id = $2
-			FOR UPDATE
-		`, txID, tenantID).Scan(&recID, &txType, &txAmt); err != nil {
+		`, txID, tenantID).Scan(&recID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("%w: ödeme kaydı bulunamadı", ErrNotFound)
 			}
 			return err
 		}
 
+		// Step 2: Lock parent receivable FOR UPDATE to serialize all concurrent ledger mutations.
 		var (
 			recTotal    float64
 			recPaid     float64
@@ -1796,6 +1793,22 @@ func (s *Service) DeletePayment(ctx context.Context, tenantID, txID uuid.UUID) e
 			WHERE id = $1 AND tenant_id = $2
 			FOR UPDATE
 		`, recID, tenantID).Scan(&recTotal, &recPaid, &recRefunded, &recStatus); err != nil {
+			return err
+		}
+
+		// Step 3: Re-verify the transaction row still exists under the receivable lock.
+		var (
+			txType string
+			txAmt  float64
+		)
+		if err := tx.QueryRow(ctx, `
+			SELECT tx_type, total_amount::float8
+			FROM payment_transactions
+			WHERE id = $1 AND tenant_id = $2
+		`, txID, tenantID).Scan(&txType, &txAmt); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("%w: ödeme kaydı bulunamadı", ErrNotFound)
+			}
 			return err
 		}
 
@@ -1949,27 +1962,20 @@ func (s *Service) RefundPayment(ctx context.Context, tenantID, actorUserID, txID
 
 	var out PaymentTransactionDTO
 	err := s.db.WithTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var (
-			recID      uuid.UUID
-			customerID uuid.UUID
-			txType     string
-			origAmt    float64
-		)
+		// Step 1: Resolve parent receivable_id without FOR UPDATE (payment_transactions has UPDATE revoked for salon_app).
+		var recID uuid.UUID
 		if err := tx.QueryRow(ctx, `
-			SELECT receivable_id, customer_id, tx_type, total_amount::float8
+			SELECT receivable_id
 			FROM payment_transactions
 			WHERE id = $1 AND tenant_id = $2
-			FOR UPDATE
-		`, txID, tenantID).Scan(&recID, &customerID, &txType, &origAmt); err != nil {
+		`, txID, tenantID).Scan(&recID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("%w: ödeme kaydı bulunamadı", ErrNotFound)
 			}
 			return err
 		}
-		if txType != "collection" {
-			return fmt.Errorf("%w: yalnızca tahsilat kayıtlarına iade yapılabilir", ErrValidation)
-		}
 
+		// Step 2: Lock parent receivable FOR UPDATE to serialize concurrent refunds/payments.
 		var (
 			recTotal    float64
 			recPaid     float64
@@ -1983,6 +1989,26 @@ func (s *Service) RefundPayment(ctx context.Context, tenantID, actorUserID, txID
 			FOR UPDATE
 		`, recID, tenantID).Scan(&recTotal, &recPaid, &recRefunded, &recStatus); err != nil {
 			return err
+		}
+
+		// Step 3: Re-read collection transaction under the receivable lock.
+		var (
+			customerID uuid.UUID
+			txType     string
+			origAmt    float64
+		)
+		if err := tx.QueryRow(ctx, `
+			SELECT customer_id, tx_type, total_amount::float8
+			FROM payment_transactions
+			WHERE id = $1 AND tenant_id = $2
+		`, txID, tenantID).Scan(&customerID, &txType, &origAmt); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("%w: ödeme kaydı bulunamadı", ErrNotFound)
+			}
+			return err
+		}
+		if txType != "collection" {
+			return fmt.Errorf("%w: yalnızca tahsilat kayıtlarına iade yapılabilir", ErrValidation)
 		}
 
 		netPaidCents := toCents(recPaid) - toCents(recRefunded)
