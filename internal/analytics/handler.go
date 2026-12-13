@@ -32,23 +32,44 @@ func NewHandler(db *database.DB, logger *slog.Logger) *Handler {
 
 // SummaryReport is the response payload for GET /api/v1/reports/summary.
 type SummaryReport struct {
-	FromDate            string               `json:"from_date"`
-	ToDate              string               `json:"to_date"`
-	Timezone            string               `json:"timezone"`
-	CompletedRevenue    float64              `json:"completed_revenue"`
-	ProjectedRevenue    float64              `json:"projected_revenue"`
-	CashCollected       float64              `json:"cash_collected"`
-	CashRefunded        float64              `json:"cash_refunded"`
-	NetCashCollected    float64              `json:"net_cash_collected"`
-	OpenReceivables     float64              `json:"open_receivables"`
-	TotalCustomers      int                  `json:"total_customers"`
-	ActivePackages      int                  `json:"active_packages"`
-	AppointmentsByState map[string]int       `json:"appointments_by_status"`
-	TotalAppointments   int                  `json:"total_appointments"`
-	NoShowRatePct       float64              `json:"no_show_rate_pct"`
-	TopServices         []ServiceMetric      `json:"top_services"`
-	ResourceUtilization []ResourceMetric     `json:"resource_utilization"`
-	Notifications       []NotificationMetric `json:"notifications"`
+	FromDate               string               `json:"from_date"`
+	ToDate                 string               `json:"to_date"`
+	Timezone               string               `json:"timezone"`
+	CompletedRevenue       float64              `json:"completed_revenue"`
+	ProjectedRevenue       float64              `json:"projected_revenue"`
+	CashCollected          float64              `json:"cash_collected"`
+	CashRefunded           float64              `json:"cash_refunded"`
+	NetCashCollected       float64              `json:"net_cash_collected"`
+	OpenReceivables        float64              `json:"open_receivables"`
+	TotalCustomers         int                  `json:"total_customers"`
+	NewCustomersCount      int                  `json:"new_customers_count"`
+	ActivePackages         int                  `json:"active_packages"`
+	PackagesSoldCount      int                  `json:"packages_sold_count"`
+	PackagesSoldAmount     float64              `json:"packages_sold_amount"`
+	SessionsPerformedCount int                  `json:"sessions_performed_count"`
+	AppointmentsByState    map[string]int       `json:"appointments_by_status"`
+	TotalAppointments      int                  `json:"total_appointments"`
+	NoShowRatePct          float64              `json:"no_show_rate_pct"`
+	TopServices            []ServiceMetric      `json:"top_services"`
+	TopSalonServices       []SalonServiceMetric `json:"top_salon_services"`
+	StaffSessions          []StaffSessionMetric `json:"staff_sessions"`
+	ResourceUtilization    []ResourceMetric     `json:"resource_utilization"`
+	Notifications          []NotificationMetric `json:"notifications"`
+}
+
+// SalonServiceMetric summarizes real package sales and logged sessions per service in the period.
+type SalonServiceMetric struct {
+	ServiceID      uuid.UUID `json:"service_id"`
+	ServiceName    string    `json:"service_name"`
+	SessionsDone   int       `json:"sessions_done"`
+	PackagesSold   int       `json:"packages_sold"`
+	PackageRevenue float64   `json:"package_revenue"`
+}
+
+// StaffSessionMetric summarizes logged sessions performed per specialist in the period.
+type StaffSessionMetric struct {
+	StaffName    string `json:"staff_name"`
+	SessionsDone int    `json:"sessions_done"`
 }
 
 // ServiceMetric summarizes appointment volume and revenue per service.
@@ -98,6 +119,8 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 			"no_show":     0,
 		},
 		TopServices:         make([]ServiceMetric, 0),
+		TopSalonServices:    make([]SalonServiceMetric, 0),
+		StaffSessions:       make([]StaffSessionMetric, 0),
 		ResourceUtilization: make([]ResourceMetric, 0),
 		Notifications:       make([]NotificationMetric, 0),
 	}
@@ -187,11 +210,37 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 			report.NoShowRatePct = round2(float64(report.AppointmentsByState["no_show"]) * 100.0 / float64(finalized))
 		}
 
-		// 2. Total customers, active packages, and actual cash ledger figures.
+		// 2. Total customers, active packages, period operational counts, and actual cash ledger figures.
 		if err := tx.QueryRow(r.Context(), `SELECT COUNT(*)::int FROM customers WHERE tenant_id = $1`, claims.TenantID).Scan(&report.TotalCustomers); err != nil {
 			return err
 		}
+		if err := tx.QueryRow(r.Context(), `
+			SELECT COUNT(*)::int
+			FROM customers
+			WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
+		`, claims.TenantID, rangeStartUTC, rangeEndUTC).Scan(&report.NewCustomersCount); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(r.Context(), `SELECT COUNT(*)::int FROM packages WHERE tenant_id = $1 AND status = 'active' AND remaining_sessions > 0`, claims.TenantID).Scan(&report.ActivePackages); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(r.Context(), `
+			SELECT COUNT(*)::int, COALESCE(SUM(package_price), 0)::float8
+			FROM packages
+			WHERE tenant_id = $1
+			  AND status NOT IN ('cancelled_settled', 'transferred')
+			  AND created_at >= $2 AND created_at < $3
+		`, claims.TenantID, rangeStartUTC, rangeEndUTC).Scan(&report.PackagesSoldCount, &report.PackagesSoldAmount); err != nil {
+			return err
+		}
+		report.PackagesSoldAmount = round2(report.PackagesSoldAmount)
+		if err := tx.QueryRow(r.Context(), `
+			SELECT COUNT(*)::int
+			FROM package_events
+			WHERE tenant_id = $1
+			  AND event_type = 'session_used'
+			  AND created_at >= $2 AND created_at < $3
+		`, claims.TenantID, rangeStartUTC, rangeEndUTC).Scan(&report.SessionsPerformedCount); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(r.Context(), `
@@ -244,6 +293,88 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 		}
 		svcRows.Close()
 		if err := svcRows.Err(); err != nil {
+			return err
+		}
+
+		// 3B. Top salon services by actual logged sessions & package sales in the period.
+		salonSvcRows, err := tx.Query(r.Context(), `
+			WITH sess AS (
+				SELECT p.service_id, COUNT(*)::int AS sessions_done
+				FROM package_events pe
+				JOIN packages p ON p.id = pe.package_id AND p.tenant_id = pe.tenant_id
+				WHERE pe.tenant_id = $1
+				  AND pe.event_type = 'session_used'
+				  AND pe.created_at >= $2
+				  AND pe.created_at < $3
+				GROUP BY p.service_id
+			),
+			sold AS (
+				SELECT p.service_id,
+				       COUNT(*)::int AS packages_sold,
+				       COALESCE(SUM(p.package_price), 0)::float8 AS package_revenue
+				FROM packages p
+				WHERE p.tenant_id = $1
+				  AND p.status NOT IN ('cancelled_settled', 'transferred')
+				  AND p.created_at >= $2
+				  AND p.created_at < $3
+				GROUP BY p.service_id
+			)
+			SELECT s.id,
+			       s.name,
+			       COALESCE(sess.sessions_done, 0)::int AS sessions_done,
+			       COALESCE(sold.packages_sold, 0)::int AS packages_sold,
+			       COALESCE(sold.package_revenue, 0)::float8 AS package_revenue
+			FROM services s
+			LEFT JOIN sess ON sess.service_id = s.id
+			LEFT JOIN sold ON sold.service_id = s.id
+			WHERE s.tenant_id = $1
+			  AND (COALESCE(sess.sessions_done, 0) > 0 OR COALESCE(sold.packages_sold, 0) > 0)
+			ORDER BY sessions_done DESC, package_revenue DESC, packages_sold DESC, LOWER(s.name) ASC
+			LIMIT 10
+		`, claims.TenantID, rangeStartUTC, rangeEndUTC)
+		if err != nil {
+			return err
+		}
+		for salonSvcRows.Next() {
+			var m SalonServiceMetric
+			if err := salonSvcRows.Scan(&m.ServiceID, &m.ServiceName, &m.SessionsDone, &m.PackagesSold, &m.PackageRevenue); err != nil {
+				salonSvcRows.Close()
+				return err
+			}
+			m.PackageRevenue = round2(m.PackageRevenue)
+			report.TopSalonServices = append(report.TopSalonServices, m)
+		}
+		salonSvcRows.Close()
+		if err := salonSvcRows.Err(); err != nil {
+			return err
+		}
+
+		// 3C. Specialist session performance breakdown in the period.
+		staffRows, err := tx.Query(r.Context(), `
+			SELECT COALESCE(NULLIF(TRIM(pe.metadata->>'staff_name'), ''), 'Belirtilmedi') AS staff_name,
+			       COUNT(*)::int AS sessions_done
+			FROM package_events pe
+			WHERE pe.tenant_id = $1
+			  AND pe.event_type = 'session_used'
+			  AND pe.created_at >= $2
+			  AND pe.created_at < $3
+			GROUP BY 1
+			ORDER BY sessions_done DESC, LOWER(COALESCE(NULLIF(TRIM(pe.metadata->>'staff_name'), ''), 'Belirtilmedi')) ASC
+			LIMIT 12
+		`, claims.TenantID, rangeStartUTC, rangeEndUTC)
+		if err != nil {
+			return err
+		}
+		for staffRows.Next() {
+			var m StaffSessionMetric
+			if err := staffRows.Scan(&m.StaffName, &m.SessionsDone); err != nil {
+				staffRows.Close()
+				return err
+			}
+			report.StaffSessions = append(report.StaffSessions, m)
+		}
+		staffRows.Close()
+		if err := staffRows.Err(); err != nil {
 			return err
 		}
 

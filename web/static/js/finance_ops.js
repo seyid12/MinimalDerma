@@ -151,6 +151,75 @@ function renderCashRegisterTab() {
     }).join('');
   }
 
+  // Period Summary & Top Salon Services (from GET /api/v1/reports/summary)
+  const sm = state.analyticsSummary;
+  const periodBadge = $('#cash-period-badge');
+  const periodLabelTop = rep.from_date === rep.to_date
+    ? formatDateTR(rep.from_date)
+    : `${formatDateTR(rep.from_date)} – ${formatDateTR(rep.to_date)}`;
+  if (periodBadge) periodBadge.textContent = periodLabelTop;
+
+  const setText = (sel, val) => { const el = $(sel); if (el) el.textContent = val; };
+  setText('#sum-kpi-sessions', String(Number((sm && sm.sessions_performed_count) || 0)));
+  setText('#sum-kpi-packages', String(Number((sm && sm.packages_sold_count) || 0)));
+  setText('#sum-kpi-packages-amt', formatMoney((sm && sm.packages_sold_amount) || 0));
+  setText('#sum-kpi-new-cust', String(Number((sm && sm.new_customers_count) || 0)));
+  setText('#sum-kpi-total-cust', `Toplam: ${Number((sm && sm.total_customers) || 0)}`);
+  setText('#sum-kpi-active-pkgs', String(Number((sm && sm.active_packages) || 0)));
+
+  const topSvcEl = $('#sum-top-services-list');
+  if (topSvcEl) {
+    const list = (sm && Array.isArray(sm.top_salon_services) && sm.top_salon_services.length)
+      ? sm.top_salon_services
+      : [];
+    const maxScore = Math.max(1, ...list.map((s) => Number(s.sessions_done || 0) || Number(s.packages_sold || 0)));
+    topSvcEl.innerHTML = list.length
+      ? list.map((s, idx) => {
+          const score = Number(s.sessions_done || 0) || Number(s.packages_sold || 0);
+          const pct = Math.max(6, Math.min(100, Math.round((score / maxScore) * 100)));
+          const metaParts = [];
+          if (Number(s.sessions_done || 0) > 0) metaParts.push(`${s.sessions_done} seans işlendi`);
+          if (Number(s.packages_sold || 0) > 0) metaParts.push(`${s.packages_sold} paket satıldı`);
+          if (Number(s.package_revenue || 0) > 0) metaParts.push(formatMoney(s.package_revenue));
+          return `
+            <div class="rank-row">
+              <div class="rank-row-head">
+                <div>
+                  <span class="muted small" style="margin-right:6px;">#${idx + 1}</span>
+                  <strong>${escapeHTML(s.service_name || 'Hizmet')}</strong>
+                </div>
+                <span class="small muted">${escapeHTML(metaParts.join(' • '))}</span>
+              </div>
+              <div class="cash-bar-track"><div class="cash-bar-fill" style="width:${pct}%;"></div></div>
+            </div>`;
+        }).join('')
+      : '<div class="muted small">Seçilen tarih aralığında işlenmiş seans veya paket satışı bulunmuyor.</div>';
+  }
+
+  const staffSessEl = $('#sum-staff-sessions-list');
+  if (staffSessEl) {
+    const sList = (sm && Array.isArray(sm.staff_sessions) && sm.staff_sessions.length)
+      ? sm.staff_sessions
+      : [];
+    const maxSess = Math.max(1, ...sList.map((x) => Number(x.sessions_done || 0)));
+    staffSessEl.innerHTML = sList.length
+      ? sList.map((st, idx) => {
+          const pct = Math.max(6, Math.min(100, Math.round((Number(st.sessions_done || 0) / maxSess) * 100)));
+          return `
+            <div class="rank-row">
+              <div class="rank-row-head">
+                <div>
+                  <span class="muted small" style="margin-right:6px;">#${idx + 1}</span>
+                  <strong>${escapeHTML(st.staff_name || 'Belirtilmedi')}</strong>
+                </div>
+                <span class="badge confirmed">${Number(st.sessions_done || 0)} seans</span>
+              </div>
+              <div class="cash-bar-track"><div class="cash-bar-fill" style="width:${pct}%;"></div></div>
+            </div>`;
+        }).join('')
+      : '<div class="muted small">Seçilen tarih aralığında uzman bazlı işlenmiş seans kaydı yok.</div>';
+  }
+
   // Filter transactions client-side by method/type + search
   const f = state.cashTxFilter || 'all';
   const q = String(state.cashTxSearch || '').trim().toLocaleLowerCase('tr-TR');
@@ -246,6 +315,37 @@ function printCashRegisterReport() {
       }).join('')
     : '<tr><td colspan="5" style="text-align:center;color:#64748b;">Bu dönemde işlem yok.</td></tr>';
 
+  const sm = state.analyticsSummary;
+  const topSvcs = (sm && Array.isArray(sm.top_salon_services)) ? sm.top_salon_services : [];
+  const topSvcSection = topSvcs.length
+    ? `
+    <h4 style="margin:0 0 8px;">Dönem Özeti & En Çok İşlem Yapılan Hizmetler</h4>
+    <div class="muted small" style="margin-bottom:8px;">
+      İşlenen Seans: <strong>${Number(sm.sessions_performed_count || 0)}</strong> •
+      Satılan Paket: <strong>${Number(sm.packages_sold_count || 0)}</strong> (${escapeHTML(formatMoney(sm.packages_sold_amount || 0))}) •
+      Yeni Müşteri: <strong>${Number(sm.new_customers_count || 0)}</strong>
+    </div>
+    <table class="data-table" style="margin-bottom:18px;">
+      <thead>
+        <tr>
+          <th>Hizmet</th>
+          <th style="text-align:right;">İşlenen Seans</th>
+          <th style="text-align:right;">Satılan Paket</th>
+          <th style="text-align:right;">Paket Tutarı</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${topSvcs.map((s) => `
+          <tr>
+            <td><strong>${escapeHTML(s.service_name || '')}</strong></td>
+            <td style="text-align:right;">${Number(s.sessions_done || 0)}</td>
+            <td style="text-align:right;">${Number(s.packages_sold || 0)}</td>
+            <td style="text-align:right;"><strong>${escapeHTML(formatMoney(s.package_revenue || 0))}</strong></td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`
+    : '';
+
   $('#print-modal-title').textContent = `Kasa Z-Raporu — ${periodLabel}`;
   $('#print-modal-dialog').classList.remove('makbuz-mode');
   $('#print-sheet').innerHTML = `
@@ -279,6 +379,8 @@ function printCashRegisterReport() {
       </thead>
       <tbody>${methodsRows}</tbody>
     </table>
+
+    ${topSvcSection}
 
     <h4 style="margin:0 0 8px;">İşlem Dökümü (${txs.length})</h4>
     <table class="data-table">

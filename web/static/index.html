@@ -512,6 +512,43 @@
           <div id="cash-methods-grid" class="cash-method-grid"></div>
         </div>
 
+        <div class="card" style="margin-bottom:18px;">
+          <div class="card-header">
+            <h3>Dönem Özeti & En Çok İşlem Yapılan Hizmetler</h3>
+            <span id="cash-period-badge" class="badge neutral">—</span>
+          </div>
+          <div class="period-mini-grid" style="margin-bottom:16px;">
+            <div class="period-mini-stat">
+              <span class="muted small">İşlenen Seans</span>
+              <strong id="sum-kpi-sessions">0</strong>
+            </div>
+            <div class="period-mini-stat">
+              <span class="muted small">Satılan Paket</span>
+              <strong id="sum-kpi-packages">0</strong>
+              <span id="sum-kpi-packages-amt" class="muted small">0 ₺</span>
+            </div>
+            <div class="period-mini-stat">
+              <span class="muted small">Yeni Müşteri</span>
+              <strong id="sum-kpi-new-cust">0</strong>
+              <span id="sum-kpi-total-cust" class="muted small">Toplam: 0</span>
+            </div>
+            <div class="period-mini-stat">
+              <span class="muted small">Aktif Paket</span>
+              <strong id="sum-kpi-active-pkgs">0</strong>
+            </div>
+          </div>
+          <div class="two-col">
+            <div>
+              <div class="small muted" style="font-weight:600;margin-bottom:8px;">En Çok İşlem Yapılan Hizmetler</div>
+              <div id="sum-top-services-list" class="stack-list"></div>
+            </div>
+            <div>
+              <div class="small muted" style="font-weight:600;margin-bottom:8px;">Uzmanlara Göre İşlenen Seanslar</div>
+              <div id="sum-staff-sessions-list" class="stack-list"></div>
+            </div>
+          </div>
+        </div>
+
         <div class="card" style="padding:0;">
           <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
             <div>
