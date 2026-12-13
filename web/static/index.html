@@ -657,14 +657,16 @@
             <input id="sale-first-due" type="date" />
           </label>
         </div>
-        <div id="sale-down-method-wrap">
-          <label>Peşinat Ödeme Yöntemi
-            <select id="sale-down-method">
-              <option value="cash">Nakit</option>
-              <option value="credit_card">Kredi Kartı</option>
-              <option value="bank_transfer">Havale / EFT</option>
-            </select>
-          </label>
+        <div id="sale-down-method-wrap" class="hidden">
+          <div class="sale-items-head" style="margin-bottom:6px;">
+            <span class="small muted" style="font-weight:600;">Peşinat Ödeme Yöntemi</span>
+            <div class="pill-row">
+              <button type="button" id="sale-split-fill-rem-btn" class="btn xs ghost hidden">Kalanı Tamamla</button>
+              <button type="button" id="sale-add-split-btn" class="btn xs accent">+ Parçalı Ödeme Ekle</button>
+            </div>
+          </div>
+          <div id="sale-splits-list" class="stack-list"></div>
+          <div id="sale-splits-summary" class="pay-splits-summary hidden"></div>
           <label style="margin-top:10px;">Peşinat Banka Dekontu (Fotoğraf / PDF — Opsiyonel)
             <input id="sale-receipt-file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" />
           </label>

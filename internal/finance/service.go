@@ -59,19 +59,12 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 		productsJSON = []byte("[]")
 	}
 
-	var initialPayTotal float64
 	if len(in.InitialSplits) > 0 {
-		var err error
-		initialPayTotal, err = ValidateSplits(in.InitialSplits)
+		resolvedDown, err := ResolveInitialDownPayment(totalPrice, in.DownPayment, in.InitialSplits)
 		if err != nil {
 			return nil, err
 		}
-		if toCents(initialPayTotal) > toCents(totalPrice) {
-			return nil, fmt.Errorf("%w: initial_splits total cannot exceed package_price", ErrOverpayment)
-		}
-		if in.DownPayment == 0 {
-			in.DownPayment = initialPayTotal
-		}
+		in.DownPayment = resolvedDown
 	}
 
 	now := time.Now().UTC()
@@ -233,16 +226,11 @@ func (s *Service) CreateReceivable(ctx context.Context, tenantID, actorUserID uu
 	}
 
 	if len(in.InitialSplits) > 0 {
-		sum, err := ValidateSplits(in.InitialSplits)
+		resolvedDown, err := ResolveInitialDownPayment(in.TotalAmount, in.DownPayment, in.InitialSplits)
 		if err != nil {
 			return nil, err
 		}
-		if toCents(sum) > toCents(in.TotalAmount) {
-			return nil, fmt.Errorf("%w: initial payment exceeds total_amount", ErrOverpayment)
-		}
-		if in.DownPayment == 0 {
-			in.DownPayment = sum
-		}
+		in.DownPayment = resolvedDown
 	}
 
 	receiptMime, err := ValidateReceiptDataURL(in.ReceiptData)

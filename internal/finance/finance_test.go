@@ -125,3 +125,43 @@ func TestRollbackPaymentFromInstallments_LIFO(t *testing.T) {
 		t.Fatalf("unexpected rollback on id2: %+v", allocs[1])
 	}
 }
+
+func TestResolveInitialDownPayment_Splits(t *testing.T) {
+	// Multi-method split down payment matching explicit down_payment.
+	got, err := ResolveInitialDownPayment(10000, 2500, []PaymentSplitInput{
+		{Method: MethodCash, Amount: 1000},
+		{Method: MethodCreditCard, Amount: 1000},
+		{Method: MethodBankTransfer, Amount: 500},
+	})
+	if err != nil {
+		t.Fatalf("expected valid split down payment, got %v", err)
+	}
+	if got != 2500 {
+		t.Fatalf("got %.2f, want 2500.00", got)
+	}
+
+	// Inferring down_payment when down_payment == 0.
+	got, err = ResolveInitialDownPayment(10000, 0, []PaymentSplitInput{
+		{Method: MethodCash, Amount: 600.25},
+		{Method: MethodCreditCard, Amount: 399.75},
+	})
+	if err != nil || got != 1000 {
+		t.Fatalf("expected inferred 1000.00, got %.2f (err=%v)", got, err)
+	}
+
+	// Reject mismatch between down_payment and splits total.
+	if _, err := ResolveInitialDownPayment(10000, 2000, []PaymentSplitInput{
+		{Method: MethodCash, Amount: 1000},
+		{Method: MethodCreditCard, Amount: 500},
+	}); err == nil {
+		t.Fatalf("expected validation error on down_payment / splits mismatch")
+	}
+
+	// Reject splits exceeding total package price.
+	if _, err := ResolveInitialDownPayment(1000, 1200, []PaymentSplitInput{
+		{Method: MethodCash, Amount: 700},
+		{Method: MethodBankTransfer, Amount: 500},
+	}); err == nil {
+		t.Fatalf("expected overpayment error when splits exceed total price")
+	}
+}

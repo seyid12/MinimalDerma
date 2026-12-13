@@ -377,9 +377,27 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshSaleItemsChrome();
   });
 
-  ['#sale-down', '#sale-inst-count'].forEach((sel) => {
-    $(sel).addEventListener('input', updateSalePreview);
+  $('#sale-down').addEventListener('input', syncSaleSplitsFromDownInput);
+  $('#sale-inst-count').addEventListener('input', updateSalePreview);
+  $('#sale-splits-list')?.addEventListener('input', syncDownInputFromSaleSplits);
+  $('#sale-splits-list')?.addEventListener('change', syncSaleSplitRowsUI);
+  $('#sale-splits-list')?.addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-sale-remove-split]');
+    if (!rmBtn) return;
+    const rows = document.querySelectorAll('#sale-splits-list [data-sale-split-row]');
+    if (rows.length <= 1) return;
+    rmBtn.closest('[data-sale-split-row]')?.remove();
+    syncDownInputFromSaleSplits();
   });
+  $('#sale-add-split-btn')?.addEventListener('click', () => {
+    const rowEl = addSaleSplitRow();
+    const amtIn = rowEl?.querySelector('[data-sale-split-field="amount"]');
+    if (amtIn) {
+      amtIn.focus();
+      amtIn.select();
+    }
+  });
+  $('#sale-split-fill-rem-btn')?.addEventListener('click', fillSaleSplitRemaining);
 
   $('#customer-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -415,7 +433,9 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    const down = Number($('#sale-down').value || 0);
+    const { splits: rawSaleSplits, total: saleSplitsTotal } = readSaleSplits();
+    const downInputVal = Math.max(0, Math.round(Number($('#sale-down').value || 0) * 100) / 100);
+    const down = saleSplitsTotal > 0 ? saleSplitsTotal : downInputVal;
     const instCount = Number($('#sale-inst-count').value || 0);
     const firstDue = $('#sale-first-due').value || todayISO(30);
 
@@ -514,8 +534,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let createdRec = null;
       let createdPkgsDirect = [];
+      let usedSplitCount = 0;
       if (totalPrice > 0) {
-        const splits = down > 0 ? [{ method: $('#sale-down-method').value, amount: down }] : [];
+        let splits = [];
+        if (down > 0) {
+          splits = rawSaleSplits.length > 0
+            ? rawSaleSplits
+            : [{ method: $('#sale-splits-list [data-sale-split-field="method"]')?.value || 'cash', amount: down }];
+        }
+        usedSplitCount = splits.length;
         let receipt = { name: '', data: '' };
         const saleFile = $('#sale-receipt-file')?.files?.[0];
         if (down > 0 && saleFile) {
@@ -583,10 +610,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (state.selectedCustomerId) {
         await renderCustomerDetail(state.selectedCustomerId);
       }
+      const splitSuffix = usedSplitCount > 1 ? ` (${usedSplitCount} yöntemli parçalı peşinat ile)` : '';
       if (formCount > 0) {
-        showToast(`${resolvedItems.length > 1 ? resolvedItems.length + ' hizmetli paket' : 'Paket'}, taksit planı ve ${formCount} ilgili form oluşturuldu.`);
+        showToast(`${resolvedItems.length > 1 ? resolvedItems.length + ' hizmetli paket' : 'Paket'}, taksit planı${splitSuffix} ve ${formCount} ilgili form oluşturuldu.`);
       } else {
-        showToast('Paket ve taksit planı kaydedildi.');
+        showToast(`Paket ve taksit planı${splitSuffix} kaydedildi.`);
       }
     } catch (err) {
       showToast(err.message, 'error');

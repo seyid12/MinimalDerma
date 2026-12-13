@@ -80,6 +80,28 @@ func ValidateSplits(splits []PaymentSplitInput) (float64, error) {
 	return fromCents(sumCents), nil
 }
 
+// ResolveInitialDownPayment validates initial_splits against totalAmount and downPayment,
+// ensuring the recorded down payment schedule matches the collected split total exactly.
+func ResolveInitialDownPayment(totalAmount, downPayment float64, initialSplits []PaymentSplitInput) (float64, error) {
+	if len(initialSplits) == 0 {
+		return Round2(downPayment), nil
+	}
+	splitTotal, err := ValidateSplits(initialSplits)
+	if err != nil {
+		return 0, err
+	}
+	if toCents(splitTotal) > toCents(totalAmount) {
+		return 0, fmt.Errorf("%w: peşinat toplamı paket tutarını aşamaz", ErrOverpayment)
+	}
+	if toCents(downPayment) == 0 {
+		return splitTotal, nil
+	}
+	if toCents(downPayment) != toCents(splitTotal) {
+		return 0, fmt.Errorf("%w: peşinat tutarı (%.2f) ile parçalı ödeme toplamı (%.2f) eşleşmelidir", ErrValidation, downPayment, splitTotal)
+	}
+	return splitTotal, nil
+}
+
 // PlannedInstallment is a generated installment row prior to persistence.
 type PlannedInstallment struct {
 	InstallmentNo int

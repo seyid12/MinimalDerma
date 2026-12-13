@@ -468,30 +468,221 @@ function getSaleItemsSummary() {
   };
 }
 
+function buildSaleSplitRowHTML(method = 'cash', amount = '') {
+  const val = amount !== '' && amount !== null && amount !== undefined && Number(amount) > 0
+    ? Number(amount).toFixed(2)
+    : '';
+  return `
+    <div class="pay-split-row" data-sale-split-row>
+      <select data-sale-split-field="method" aria-label="Peşinat Ödeme Yöntemi">
+        <option value="cash" ${method === 'cash' ? 'selected' : ''}>Nakit</option>
+        <option value="credit_card" ${method === 'credit_card' ? 'selected' : ''}>Kredi Kartı</option>
+        <option value="bank_transfer" ${method === 'bank_transfer' ? 'selected' : ''}>Havale / EFT</option>
+      </select>
+      <input data-sale-split-field="amount" type="number" min="0" step="0.01" placeholder="Tutar (₺)" value="${escapeHTML(val)}" aria-label="Peşinat Tutarı (₺)" />
+      <button type="button" class="btn xs danger-outline" data-sale-remove-split title="Bu satırı kaldır">×</button>
+    </div>`;
+}
+
+function readSaleSplits() {
+  const rows = Array.from(document.querySelectorAll('#sale-splits-list [data-sale-split-row]'));
+  const merged = new Map();
+  const rawList = [];
+  for (const row of rows) {
+    const method = row.querySelector('[data-sale-split-field="method"]')?.value || 'cash';
+    const amt = Math.round(Number(row.querySelector('[data-sale-split-field="amount"]')?.value || 0) * 100) / 100;
+    if (amt > 0) {
+      rawList.push({ method, amount: amt });
+      merged.set(method, Math.round(((merged.get(method) || 0) + amt) * 100) / 100);
+    }
+  }
+  const splits = Array.from(merged.entries()).map(([method, amount]) => ({ method, amount }));
+  const total = Math.round(splits.reduce((acc, s) => acc + s.amount, 0) * 100) / 100;
+  return { splits, rawList, total };
+}
+
+function syncSaleSplitRowsUI() {
+  const rows = Array.from(document.querySelectorAll('#sale-splits-list [data-sale-split-row]'));
+  rows.forEach((row) => {
+    const rmBtn = row.querySelector('[data-sale-remove-split]');
+    if (rmBtn) rmBtn.classList.toggle('hidden', rows.length <= 1);
+  });
+  const addBtn = $('#sale-add-split-btn');
+  if (addBtn) {
+    addBtn.disabled = rows.length >= 6;
+  }
+  const { splits, total } = readSaleSplits();
+  const target = Math.max(0, Number(state.saleDownTarget || 0));
+  const gap = Math.round((target - total) * 100) / 100;
+  const fillBtn = $('#sale-split-fill-rem-btn');
+  if (fillBtn) {
+    if (gap > 0.005) {
+      fillBtn.textContent = `Kalanı Tamamla (+${formatMoney(gap)})`;
+      fillBtn.classList.remove('hidden');
+    } else {
+      fillBtn.classList.add('hidden');
+    }
+  }
+  const sumEl = $('#sale-splits-summary');
+  if (sumEl) {
+    if (splits.length > 1) {
+      const parts = splits.map((sp) => `${METHOD_LABELS[sp.method] || sp.method}: ${formatMoney(sp.amount)}`);
+      sumEl.innerHTML = `<strong>Toplam Peşinat: ${escapeHTML(formatMoney(total))}</strong><span class="muted small">${escapeHTML(parts.join(' + '))}</span>`;
+      sumEl.classList.remove('hidden');
+    } else {
+      sumEl.classList.add('hidden');
+      sumEl.innerHTML = '';
+    }
+  }
+  updateSalePreview();
+}
+
+function syncSaleSplitsFromDownInput() {
+  const list = $('#sale-splits-list');
+  const wrap = $('#sale-down-method-wrap');
+  const down = Math.max(0, Math.round(Number($('#sale-down').value || 0) * 100) / 100);
+  state.saleDownTarget = down;
+  if (!list) {
+    updateSalePreview();
+    return;
+  }
+  if (down <= 0) {
+    list.innerHTML = buildSaleSplitRowHTML('cash', '');
+    if (wrap) wrap.classList.add('hidden');
+    syncSaleSplitRowsUI();
+    return;
+  }
+  if (wrap) wrap.classList.remove('hidden');
+  let rows = Array.from(list.querySelectorAll('[data-sale-split-row]'));
+  if (!rows.length) {
+    list.innerHTML = buildSaleSplitRowHTML('cash', down);
+    syncSaleSplitRowsUI();
+    return;
+  }
+  if (rows.length === 1) {
+    const inp = rows[0].querySelector('[data-sale-split-field="amount"]');
+    if (inp) inp.value = down.toFixed(2);
+    syncSaleSplitRowsUI();
+    return;
+  }
+  const prevSum = rows.slice(0, -1).reduce(
+    (acc, r) => acc + Math.max(0, Number(r.querySelector('[data-sale-split-field="amount"]')?.value || 0)),
+    0,
+  );
+  const gap = Math.round((down - prevSum) * 100) / 100;
+  if (gap >= 0) {
+    const lastInp = rows[rows.length - 1].querySelector('[data-sale-split-field="amount"]');
+    if (lastInp) lastInp.value = gap > 0.005 ? gap.toFixed(2) : '';
+  } else {
+    let left = down;
+    rows.forEach((r) => {
+      const inp = r.querySelector('[data-sale-split-field="amount"]');
+      if (!inp) return;
+      const cur = Math.max(0, Math.round(Number(inp.value || 0) * 100) / 100);
+      const take = Math.min(cur, left);
+      inp.value = take > 0.005 ? take.toFixed(2) : '';
+      left = Math.round((left - take) * 100) / 100;
+    });
+  }
+  syncSaleSplitRowsUI();
+}
+
+function syncDownInputFromSaleSplits() {
+  const { total } = readSaleSplits();
+  const downEl = $('#sale-down');
+  if (downEl) {
+    downEl.value = total > 0 ? String(total) : '0';
+  }
+  if (total >= Number(state.saleDownTarget || 0)) {
+    state.saleDownTarget = total;
+  }
+  syncSaleSplitRowsUI();
+}
+
+function addSaleSplitRow(method, amount) {
+  const list = $('#sale-splits-list');
+  if (!list) return null;
+  const existingRows = Array.from(list.querySelectorAll('[data-sale-split-row]'));
+  let nextMethod = method;
+  if (!nextMethod) {
+    const used = new Set(existingRows.map((r) => r.querySelector('[data-sale-split-field="method"]')?.value));
+    nextMethod = PAY_SPLIT_METHODS.find((m) => !used.has(m)) || 'cash';
+  }
+  let nextAmount = amount;
+  if (nextAmount === undefined) {
+    const target = Math.max(0, Number(state.saleDownTarget || 0));
+    const currentSum = readSaleSplits().total;
+    const gap = Math.round((target - currentSum) * 100) / 100;
+    nextAmount = gap > 0.005 ? gap : '';
+  }
+  const wrap = document.createElement('div');
+  wrap.innerHTML = buildSaleSplitRowHTML(nextMethod, nextAmount);
+  const rowEl = wrap.firstElementChild;
+  list.appendChild(rowEl);
+  if (Number(nextAmount || 0) > 0) {
+    const downEl = $('#sale-down');
+    const newTotal = readSaleSplits().total;
+    if (downEl) downEl.value = newTotal > 0 ? String(newTotal) : '0';
+  }
+  syncSaleSplitRowsUI();
+  return rowEl;
+}
+
+function fillSaleSplitRemaining() {
+  const target = Math.max(0, Number(state.saleDownTarget || 0));
+  const currentSum = readSaleSplits().total;
+  const gap = Math.round((target - currentSum) * 100) / 100;
+  if (gap <= 0.005) return;
+  const rows = Array.from(document.querySelectorAll('#sale-splits-list [data-sale-split-row]'));
+  const emptyRow = rows.find((r) => Number(r.querySelector('[data-sale-split-field="amount"]')?.value || 0) <= 0);
+  if (emptyRow) {
+    const inp = emptyRow.querySelector('[data-sale-split-field="amount"]');
+    if (inp) inp.value = gap.toFixed(2);
+    syncDownInputFromSaleSplits();
+    return;
+  }
+  addSaleSplitRow(undefined, gap);
+}
+
 function updateSalePreview() {
   const { total, itemCount, productCount } = getSaleItemsSummary();
-  const down = Number($('#sale-down').value || 0);
+  const { splits, total: splitsTotal } = readSaleSplits();
+  const down = splitsTotal > 0 ? splitsTotal : Math.max(0, Math.round(Number($('#sale-down').value || 0) * 100) / 100);
   const count = Number($('#sale-inst-count').value || 0);
   const rem = Math.max(0, total - down);
   $('#sale-total-display').textContent = formatMoney(total);
-  $('#sale-down-method-wrap').classList.toggle('hidden', down <= 0);
+  const splitRowsCount = document.querySelectorAll('#sale-splits-list [data-sale-split-row]').length;
+  const editingSplit = Boolean(document.activeElement && document.activeElement.closest('#sale-splits-list'));
+  const hideDownWrap = down <= 0 && splitRowsCount <= 1 && !editingSplit;
+  $('#sale-down-method-wrap').classList.toggle('hidden', hideDownWrap);
   const parts = [];
   if (itemCount > 1 || productCount > 0) parts.push(`${itemCount} hizmet`);
   if (productCount > 0) parts.push(`${productCount} ürün`);
   const prefix = parts.length ? `${parts.join(' + ')} • Toplam ${formatMoney(total)} • ` : '';
+  const splitText = splits.length > 1
+    ? ` (${splits.map((sp) => `${METHOD_LABELS[sp.method] || sp.method}: ${formatMoney(sp.amount)}`).join(' + ')})`
+    : '';
+  const previewBox = $('#sale-preview');
   if (total <= 0) {
-    $('#sale-preview').textContent = `${prefix}Ücretsiz / fiyatsız paket olarak kaydedilir.`;
+    previewBox.className = 'settle-banner even small';
+    previewBox.textContent = `${prefix}Ücretsiz / fiyatsız paket olarak kaydedilir.`;
     return;
   }
+  if (down > total + 0.001) {
+    previewBox.className = 'settle-banner balance_due small';
+    previewBox.textContent = `Peşinat (${formatMoney(down)}) toplam paket ücretinden (${formatMoney(total)}) fazla olamaz.`;
+    return;
+  }
+  previewBox.className = 'settle-banner even small';
   if (rem <= 0) {
-    $('#sale-preview').textContent = `${prefix}Peşin ödeme: ${formatMoney(total)} (taksit kalmaz).`;
+    previewBox.textContent = `${prefix}Peşin ödeme: ${formatMoney(total)}${splitText} (taksit kalmaz).`;
     return;
   }
   if (count > 0) {
     const per = rem / count;
-    $('#sale-preview').textContent = `${prefix}${formatMoney(down)} peşinat + ${count} taksit × ~${formatMoney(per)} (Kalan: ${formatMoney(rem)})`;
+    previewBox.textContent = `${prefix}${formatMoney(down)} peşinat${splitText} + ${count} taksit × ~${formatMoney(per)} (Kalan: ${formatMoney(rem)})`;
   } else {
-    $('#sale-preview').textContent = `${prefix}${formatMoney(down)} peşinat + ${formatMoney(rem)} tek vadeli kalan borç.`;
+    previewBox.textContent = `${prefix}${formatMoney(down)} peşinat${splitText} + ${formatMoney(rem)} tek vadeli kalan borç.`;
   }
 }
 
@@ -548,12 +739,18 @@ function openSaleModal() {
   const firstRow = addSaleItemRow(8, 0);
   const cust = state.customers.find((x) => x.id === state.selectedCustomerId);
   populateStaffPicker('#sale-staff-select', '#sale-staff-manual', (cust && cust.preferred_staff_name) || '', '— Müşteri tercihi / Fark Etmez —');
+  state.saleDownTarget = 0;
   $('#sale-down').value = '0';
+  const saleSplitsList = $('#sale-splits-list');
+  if (saleSplitsList) {
+    saleSplitsList.innerHTML = buildSaleSplitRowHTML('cash', '');
+  }
+  $('#sale-down-method-wrap')?.classList.add('hidden');
   $('#sale-inst-count').value = '3';
   $('#sale-first-due').value = todayISO(30);
   const saleRecFile = $('#sale-receipt-file');
   if (saleRecFile) saleRecFile.value = '';
-  updateSalePreview();
+  syncSaleSplitRowsUI();
   $('#sale-modal').classList.remove('hidden');
   const firstSel = firstRow.querySelector('[data-sale-field="service"]');
   if (firstSel && firstSel.value === MANUAL_OPTION) {
