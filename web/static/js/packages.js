@@ -776,9 +776,17 @@ function findSessionTargetPackage(pkgId) {
       next_session_time: fromDetail.next_session_time || '',
       next_session_note: fromDetail.next_session_note || '',
       preferred_staff_name: (cust && cust.preferred_staff_name) || '',
+      medical_flags: (cust && cust.medical_flags) || [],
+      medical_alert: (cust && cust.medical_alert) || '',
+      last_session_at: fromDetail.last_session_at || null,
+      last_device_name: fromDetail.last_device_name || '',
+      last_energy_joule: fromDetail.last_energy_joule || '',
+      last_pulse_ms: fromDetail.last_pulse_ms || '',
+      last_spot_mm: fromDetail.last_spot_mm || '',
     };
   }
-  const fromUpcoming = ((state.upcomingSessionsPage && state.upcomingSessionsPage.items) || []).find((u) => u.package_id === pkgId);
+  const fromUpcoming = ((state.upcomingSessionsPage && state.upcomingSessionsPage.items) || []).find((u) => u.package_id === pkgId)
+    || (state.calendarDayItems || []).find((u) => u.package_id === pkgId);
   if (fromUpcoming) {
     const base = fromUpcoming.service_name || 'Hizmet';
     const sub = String(fromUpcoming.sub_type || '').trim();
@@ -794,6 +802,13 @@ function findSessionTargetPackage(pkgId) {
       next_session_time: fromUpcoming.next_session_time || '',
       next_session_note: fromUpcoming.next_session_note || '',
       preferred_staff_name: fromUpcoming.preferred_staff_name || '',
+      medical_flags: fromUpcoming.medical_flags || [],
+      medical_alert: fromUpcoming.medical_alert || '',
+      last_session_at: fromUpcoming.last_session_at || null,
+      last_device_name: fromUpcoming.last_device_name || '',
+      last_energy_joule: fromUpcoming.last_energy_joule || '',
+      last_pulse_ms: fromUpcoming.last_pulse_ms || '',
+      last_spot_mm: fromUpcoming.last_spot_mm || '',
     };
   }
   return null;
@@ -840,6 +855,9 @@ function openUseSessionModal(pkgId) {
   }
   state.useSessionConflict = null;
   $('#use-session-conflict-banner')?.classList.add('hidden');
+  if (typeof renderUseSessionClinicalWarnings === 'function') {
+    renderUseSessionClinicalWarnings(pkg);
+  }
   $('#use-session-modal').classList.remove('hidden');
 }
 
@@ -1301,6 +1319,11 @@ function openEditSessionModal(eventId, customerIdOverride) {
   $('#edit-sess-info').textContent = `${s.customer_name ? s.customer_name + ' • ' : ''}${svcTitle} — ${s.session_no}. Seans / ${s.total_sessions}`;
   $('#edit-sess-date').value = `${y}-${m}-${day}`;
   populateStaffPicker('#edit-sess-staff-select', '#edit-sess-staff-manual', s.staff_name || '', '— Personel seçilmedi —');
+  if ($('#edit-sess-device')) $('#edit-sess-device').value = s.device_name || '';
+  if ($('#edit-sess-joule')) $('#edit-sess-joule').value = s.energy_joule || '';
+  if ($('#edit-sess-pulse')) $('#edit-sess-pulse').value = s.pulse_ms || '';
+  if ($('#edit-sess-spot')) $('#edit-sess-spot').value = s.spot_mm || '';
+  if ($('#edit-sess-reaction')) $('#edit-sess-reaction').value = s.skin_reaction || '';
   $('#edit-sess-note').value = s.note || '';
   $('#edit-session-modal').classList.remove('hidden');
 }
@@ -1342,16 +1365,24 @@ function openEditCustomerModal() {
   $('#edit-cust-name').value = c.full_name || '';
   $('#edit-cust-phone').value = c.phone || '';
   $('#edit-cust-address').value = c.address || '';
+  if ($('#edit-cust-birth')) $('#edit-cust-birth').value = c.birth_date || '';
   $('#edit-cust-skin').value = c.skin_type_notes || '';
   $('#edit-cust-hair').value = c.hair_type || '';
   $('#edit-cust-concern').value = c.skin_concern || '';
+  if (typeof renderMedicalFlagCheckboxes === 'function') {
+    renderMedicalFlagCheckboxes('#edit-cust-med-flags', c.medical_flags || []);
+  }
+  if ($('#edit-cust-med-alert')) $('#edit-cust-med-alert').value = c.medical_alert || '';
   populateStaffPicker('#edit-cust-staff-select', '#edit-cust-staff-manual', c.preferred_staff_name || '', '— Belirtilmedi (Fark Etmez) —');
   $('#edit-customer-modal').classList.remove('hidden');
 }
 
 function buildProductSaleRowHTML(idx) {
   const options = state.products.length
-    ? state.products.map((p) => `<option value="${escapeHTML(p.id)}" data-price="${Number(p.default_price || 0)}">${escapeHTML(p.name)}${Number(p.default_price || 0) > 0 ? ` (${escapeHTML(formatMoney(p.default_price))})` : ''}</option>`).join('')
+    ? state.products.map((p) => {
+        const stockLabel = p.track_stock ? ` • Stok: ${Number(p.stock_qty || 0)}` : '';
+        return `<option value="${escapeHTML(p.id)}" data-price="${Number(p.default_price || 0)}">${escapeHTML(p.name)}${Number(p.default_price || 0) > 0 ? ` (${escapeHTML(formatMoney(p.default_price))})` : ''}${stockLabel}</option>`;
+      }).join('')
     : '';
   const defaultIsManual = state.products.length === 0;
   return `

@@ -22,6 +22,11 @@ function initSessionsAndArchiveEvents() {
         body: JSON.stringify({
           note,
           staff_name: staffName,
+          device_name: String($('#use-session-device')?.value || '').trim(),
+          energy_joule: String($('#use-session-joule')?.value || '').trim(),
+          pulse_ms: String($('#use-session-pulse')?.value || '').trim(),
+          spot_mm: String($('#use-session-spot')?.value || '').trim(),
+          skin_reaction: String($('#use-session-reaction')?.value || '').trim(),
           next_session_staff_name: nextSessionStaff,
           next_session_date: nextSessionDate,
           next_session_time: nextSessionTime,
@@ -78,6 +83,11 @@ function initSessionsAndArchiveEvents() {
         body: JSON.stringify({
           session_date: $('#edit-sess-date').value,
           staff_name: staffName,
+          device_name: String($('#edit-sess-device')?.value || '').trim(),
+          energy_joule: String($('#edit-sess-joule')?.value || '').trim(),
+          pulse_ms: String($('#edit-sess-pulse')?.value || '').trim(),
+          spot_mm: String($('#edit-sess-spot')?.value || '').trim(),
+          skin_reaction: String($('#edit-sess-reaction')?.value || '').trim(),
           note: $('#edit-sess-note').value.trim(),
         }),
       });

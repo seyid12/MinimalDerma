@@ -86,6 +86,10 @@ const state = {
   servicesSubTab: 'catalog', // catalog | staff | profile | owner
   detailTab: 'packages', // packages | finance | forms | archive | all
   detailHasArchive: false,
+  customersSubTab: 'list', // list | retention
+  retentionDays: 45,
+  retentionBirthdayDays: 14,
+  retentionData: null,
   activeFormCtx: null, // { formId, formType, pads }
 };
 
@@ -677,6 +681,9 @@ async function loadAllData() {
     renderServicesTab();
 
     const tasks = [loadCustomersPage()];
+    if (!isSpecialistRole() && typeof loadRetentionData === 'function') {
+      tasks.push(loadRetentionData());
+    }
     if (state.user.role === 'salon_owner' && typeof loadOwnerSettingsData === 'function') {
       tasks.push(loadOwnerSettingsData());
     }

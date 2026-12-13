@@ -163,25 +163,30 @@ type createCustomerRequest struct {
 	BirthDate     *string `json:"birth_date,omitempty"`
 	Address       string  `json:"address,omitempty"`
 	Occupation    string  `json:"occupation,omitempty"`
-	HairType           string  `json:"hair_type,omitempty"`
-	SkinConcern        string  `json:"skin_concern,omitempty"`
-	PreferredStaffName string  `json:"preferred_staff_name,omitempty"`
-	WhatsAppOptIn      *bool   `json:"whatsapp_opt_in,omitempty"`
-	EmailOptIn         *bool   `json:"email_opt_in,omitempty"`
+	HairType           string   `json:"hair_type,omitempty"`
+	SkinConcern        string   `json:"skin_concern,omitempty"`
+	PreferredStaffName string   `json:"preferred_staff_name,omitempty"`
+	MedicalFlags       []string `json:"medical_flags,omitempty"`
+	MedicalAlert       string   `json:"medical_alert,omitempty"`
+	WhatsAppOptIn      *bool    `json:"whatsapp_opt_in,omitempty"`
+	EmailOptIn         *bool    `json:"email_opt_in,omitempty"`
 }
 
 type updateCustomerRequest struct {
-	FullName           *string `json:"full_name,omitempty"`
-	Phone              *string `json:"phone,omitempty"`
-	Email              *string `json:"email,omitempty"`
-	SkinTypeNotes      *string `json:"skin_type_notes,omitempty"`
-	TCKimlikNo         *string `json:"tc_kimlik_no,omitempty"`
-	BirthDate          *string `json:"birth_date,omitempty"`
-	Address            *string `json:"address,omitempty"`
-	Occupation         *string `json:"occupation,omitempty"`
-	HairType           *string `json:"hair_type,omitempty"`
-	SkinConcern        *string `json:"skin_concern,omitempty"`
-	PreferredStaffName *string `json:"preferred_staff_name,omitempty"`
+	FullName           *string  `json:"full_name,omitempty"`
+	Phone              *string  `json:"phone,omitempty"`
+	Email              *string  `json:"email,omitempty"`
+	SkinTypeNotes      *string  `json:"skin_type_notes,omitempty"`
+	TCKimlikNo         *string  `json:"tc_kimlik_no,omitempty"`
+	BirthDate          *string  `json:"birth_date,omitempty"`
+	Address            *string  `json:"address,omitempty"`
+	Occupation         *string  `json:"occupation,omitempty"`
+	HairType           *string  `json:"hair_type,omitempty"`
+	SkinConcern        *string  `json:"skin_concern,omitempty"`
+	PreferredStaffName *string  `json:"preferred_staff_name,omitempty"`
+	MedicalFlags       []string `json:"medical_flags,omitempty"`
+	HasMedicalFlags    bool     `json:"has_medical_flags,omitempty"`
+	MedicalAlert       *string  `json:"medical_alert,omitempty"`
 }
 
 type customerDTO struct {
@@ -199,6 +204,8 @@ type customerDTO struct {
 	HairType             string    `json:"hair_type,omitempty"`
 	SkinConcern          string    `json:"skin_concern,omitempty"`
 	PreferredStaffName   string    `json:"preferred_staff_name,omitempty"`
+	MedicalFlags         []string  `json:"medical_flags"`
+	MedicalAlert         string    `json:"medical_alert,omitempty"`
 	WhatsAppOptIn        bool      `json:"whatsapp_opt_in"`
 	EmailOptIn        bool      `json:"email_opt_in"`
 	TotalSessions        int       `json:"total_sessions"`
@@ -279,27 +286,34 @@ func (h *Handler) CreateCustomer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var c customerDTO
+	medFlagsJSON := marshalMedicalFlags(req.MedicalFlags)
 	err := h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(r.Context(), `
+		var rawMedFlags []byte
+		if err := tx.QueryRow(r.Context(), `
 			INSERT INTO customers (
 				tenant_id, full_name, phone, wa_id, email, skin_type_notes,
 				tc_kimlik_no, birth_date, address, occupation, hair_type, skin_concern, preferred_staff_name,
-				whatsapp_opt_in, email_opt_in
+				medical_flags, medical_alert, whatsapp_opt_in, email_opt_in
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, $10, $11, $12, $13, $14, $15)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, $10, $11, $12, $13, $14::jsonb, $15, $16, $17)
 			RETURNING id, tenant_id, full_name, phone, wa_id, email, skin_type_notes,
 			          tc_kimlik_no, to_char(birth_date, 'YYYY-MM-DD'), address, occupation, hair_type, skin_concern, preferred_staff_name,
-			          whatsapp_opt_in, email_opt_in, created_at
+			          medical_flags, medical_alert, whatsapp_opt_in, email_opt_in, created_at
 		`, claims.TenantID, req.FullName, req.Phone, waIDPtr, emailPtr, strings.TrimSpace(req.SkinTypeNotes),
 			strings.TrimSpace(req.TCKimlikNo), birthDatePtr, strings.TrimSpace(req.Address),
 			strings.TrimSpace(req.Occupation), strings.TrimSpace(req.HairType), strings.TrimSpace(req.SkinConcern),
 			strings.TrimSpace(req.PreferredStaffName),
+			medFlagsJSON, strings.TrimSpace(req.MedicalAlert),
 			waOptIn, emailOptIn,
 		).Scan(
 			&c.ID, &c.TenantID, &c.FullName, &c.Phone, &c.WAID, &c.Email, &c.SkinTypeNotes,
 			&c.TCKimlikNo, &c.BirthDate, &c.Address, &c.Occupation, &c.HairType, &c.SkinConcern, &c.PreferredStaffName,
-			&c.WhatsAppOptIn, &c.EmailOptIn, &c.CreatedAt,
-		)
+			&rawMedFlags, &c.MedicalAlert, &c.WhatsAppOptIn, &c.EmailOptIn, &c.CreatedAt,
+		); err != nil {
+			return err
+		}
+		c.MedicalFlags = unmarshalMedicalFlags(rawMedFlags)
+		return nil
 	})
 	if err != nil {
 		if database.IsPgErrorCode(err, "23505") {
@@ -379,6 +393,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 			enriched AS (
 				SELECT c.id, c.tenant_id, c.full_name, c.phone, c.wa_id, c.email, c.skin_type_notes,
 				       c.tc_kimlik_no, to_char(c.birth_date, 'YYYY-MM-DD') AS birth_date, c.address, c.occupation, c.hair_type, c.skin_concern, c.preferred_staff_name,
+				       c.medical_flags, c.medical_alert,
 				       c.whatsapp_opt_in, c.email_opt_in, c.no_show_count, c.is_blacklisted, c.blacklist_reason, c.created_at,
 				       COALESCE(p.pkg_count, 0)::int AS pkg_count,
 				       COALESCE(p.total_sessions, 0)::int AS total_sessions,
@@ -456,6 +471,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 		selectSQL := fmt.Sprintf(`%s
 			SELECT id, tenant_id, full_name, phone, wa_id, email, skin_type_notes,
 			       tc_kimlik_no, birth_date, address, occupation, hair_type, skin_concern, preferred_staff_name,
+			       medical_flags, medical_alert,
 			       whatsapp_opt_in, email_opt_in, no_show_count, is_blacklisted, blacklist_reason, created_at,
 			       total_sessions, remaining_sessions, completed_sessions, remaining_balance,
 			       overdue_count, due_today_count, overdue_amount, max_overdue_days, is_archived, pkg_count
@@ -473,11 +489,13 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 
 		for rows.Next() {
 			var c customerDTO
+			var rawMedFlags []byte
 			var pkgCount int
 			if err := rows.Scan(
 				&c.ID, &c.TenantID, &c.FullName, &c.Phone, &c.WAID,
 				&c.Email, &c.SkinTypeNotes,
 				&c.TCKimlikNo, &c.BirthDate, &c.Address, &c.Occupation, &c.HairType, &c.SkinConcern, &c.PreferredStaffName,
+				&rawMedFlags, &c.MedicalAlert,
 				&c.WhatsAppOptIn, &c.EmailOptIn,
 				&c.NoShowCount, &c.IsBlacklisted, &c.BlacklistReason, &c.CreatedAt,
 				&c.TotalSessions, &c.RemainingSessions, &c.CompletedSessions, &c.RemainingBalance,
@@ -485,6 +503,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 			); err != nil {
 				return err
 			}
+			c.MedicalFlags = unmarshalMedicalFlags(rawMedFlags)
 			if c.IsArchived {
 				c.ArchivedPackageCount = pkgCount
 			}
@@ -529,9 +548,11 @@ func (h *Handler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 
 	var c customerDTO
 	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(r.Context(), `
+		var rawMedFlags []byte
+		if err := tx.QueryRow(r.Context(), `
 			SELECT c.id, c.tenant_id, c.full_name, c.phone, c.wa_id, c.email, c.skin_type_notes,
 			       c.tc_kimlik_no, to_char(c.birth_date, 'YYYY-MM-DD'), c.address, c.occupation, c.hair_type, c.skin_concern, c.preferred_staff_name,
+			       c.medical_flags, c.medical_alert,
 			       c.whatsapp_opt_in, c.email_opt_in, c.no_show_count, c.is_blacklisted, c.blacklist_reason, c.created_at,
 			       COALESCE(p.total_sessions, 0)::int,
 			       COALESCE(p.remaining_sessions, 0)::int,
@@ -559,10 +580,15 @@ func (h *Handler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 			&c.ID, &c.TenantID, &c.FullName, &c.Phone, &c.WAID,
 			&c.Email, &c.SkinTypeNotes,
 			&c.TCKimlikNo, &c.BirthDate, &c.Address, &c.Occupation, &c.HairType, &c.SkinConcern, &c.PreferredStaffName,
+			&rawMedFlags, &c.MedicalAlert,
 			&c.WhatsAppOptIn, &c.EmailOptIn,
 			&c.NoShowCount, &c.IsBlacklisted, &c.BlacklistReason, &c.CreatedAt,
 			&c.TotalSessions, &c.RemainingSessions, &c.CompletedSessions, &c.RemainingBalance,
-		)
+		); err != nil {
+			return err
+		}
+		c.MedicalFlags = unmarshalMedicalFlags(rawMedFlags)
+		return nil
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -602,9 +628,11 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 	var updated customerDTO
 	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
 		var cur customerDTO
+		var rawMedFlags []byte
 		if err := tx.QueryRow(r.Context(), `
 			SELECT id, tenant_id, full_name, phone, wa_id, email, skin_type_notes,
 			       tc_kimlik_no, to_char(birth_date, 'YYYY-MM-DD'), address, occupation, hair_type, skin_concern, preferred_staff_name,
+			       medical_flags, medical_alert,
 			       whatsapp_opt_in, email_opt_in, no_show_count, is_blacklisted, blacklist_reason, created_at
 			FROM customers
 			WHERE id = $1 AND tenant_id = $2
@@ -612,10 +640,12 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 		`, id, claims.TenantID).Scan(
 			&cur.ID, &cur.TenantID, &cur.FullName, &cur.Phone, &cur.WAID, &cur.Email, &cur.SkinTypeNotes,
 			&cur.TCKimlikNo, &cur.BirthDate, &cur.Address, &cur.Occupation, &cur.HairType, &cur.SkinConcern, &cur.PreferredStaffName,
+			&rawMedFlags, &cur.MedicalAlert,
 			&cur.WhatsAppOptIn, &cur.EmailOptIn, &cur.NoShowCount, &cur.IsBlacklisted, &cur.BlacklistReason, &cur.CreatedAt,
 		); err != nil {
 			return err
 		}
+		cur.MedicalFlags = unmarshalMedicalFlags(rawMedFlags)
 
 		if req.FullName != nil {
 			v := strings.TrimSpace(*req.FullName)
@@ -680,6 +710,12 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 		if req.PreferredStaffName != nil {
 			cur.PreferredStaffName = strings.TrimSpace(*req.PreferredStaffName)
 		}
+		if req.HasMedicalFlags || req.MedicalFlags != nil {
+			cur.MedicalFlags = normalizeMedicalFlags(req.MedicalFlags)
+		}
+		if req.MedicalAlert != nil {
+			cur.MedicalAlert = strings.TrimSpace(*req.MedicalAlert)
+		}
 
 		if _, err := tx.Exec(r.Context(), `
 			UPDATE customers
@@ -693,10 +729,13 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 			    occupation = $8,
 			    hair_type = $9,
 			    skin_concern = $10,
-			    preferred_staff_name = $11
-			WHERE id = $12 AND tenant_id = $13
+			    preferred_staff_name = $11,
+			    medical_flags = $12::jsonb,
+			    medical_alert = $13
+			WHERE id = $14 AND tenant_id = $15
 		`, cur.FullName, cur.Phone, cur.Email, cur.SkinTypeNotes,
 			cur.TCKimlikNo, cur.BirthDate, cur.Address, cur.Occupation, cur.HairType, cur.SkinConcern, cur.PreferredStaffName,
+			marshalMedicalFlags(cur.MedicalFlags), cur.MedicalAlert,
 			id, claims.TenantID,
 		); err != nil {
 			return err
@@ -1301,6 +1340,11 @@ type packageDTO struct {
 	FreezeReason             string     `json:"freeze_reason,omitempty"`
 	ExpiresAt                *string    `json:"expires_at,omitempty"`
 	TransferredFromPackageID *uuid.UUID `json:"transferred_from_package_id,omitempty"`
+	LastSessionAt            *time.Time `json:"last_session_at,omitempty"`
+	LastDeviceName           string     `json:"last_device_name,omitempty"`
+	LastEnergyJoule          string     `json:"last_energy_joule,omitempty"`
+	LastPulseMS              string     `json:"last_pulse_ms,omitempty"`
+	LastSpotMM               string     `json:"last_spot_mm,omitempty"`
 	CreatedAt                time.Time  `json:"created_at"`
 }
 
@@ -1399,14 +1443,27 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			rows, err = tx.Query(r.Context(), `
-				SELECT id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name,
-				       to_char(next_session_date, 'YYYY-MM-DD'), next_session_time, next_session_note,
-				       frozen_at, to_char(frozen_until, 'YYYY-MM-DD'), freeze_reason,
-				       to_char(expires_at, 'YYYY-MM-DD'), transferred_from_package_id, created_at
-				FROM packages
-				WHERE tenant_id = $1 AND customer_id = $2
-				ORDER BY created_at DESC
+				SELECT p.id, p.tenant_id, p.customer_id, p.service_id, p.sub_type, p.bundle_id, p.total_sessions, p.remaining_sessions,
+				       p.package_price::float8, p.unit_list_price_snapshot::float8, p.status, p.zone_names, p.assigned_staff_name, p.next_session_staff_name,
+				       to_char(p.next_session_date, 'YYYY-MM-DD'), p.next_session_time, p.next_session_note,
+				       p.frozen_at, to_char(p.frozen_until, 'YYYY-MM-DD'), p.freeze_reason,
+				       to_char(p.expires_at, 'YYYY-MM-DD'), p.transferred_from_package_id,
+				       ls.created_at,
+				       COALESCE(BTRIM(ls.metadata->>'device_name'), ''),
+				       COALESCE(BTRIM(ls.metadata->>'energy_joule'), ''),
+				       COALESCE(BTRIM(ls.metadata->>'pulse_ms'), ''),
+				       COALESCE(BTRIM(ls.metadata->>'spot_mm'), ''),
+				       p.created_at
+				FROM packages p
+				LEFT JOIN LATERAL (
+					SELECT pe.created_at, pe.metadata
+					FROM package_events pe
+					WHERE pe.tenant_id = $1 AND pe.package_id = p.id AND pe.event_type = 'session_used'
+					ORDER BY pe.created_at DESC
+					LIMIT 1
+				) ls ON TRUE
+				WHERE p.tenant_id = $1 AND p.customer_id = $2
+				ORDER BY p.created_at DESC
 				LIMIT $3 OFFSET $4
 			`, claims.TenantID, *customerFilter, limit, offset)
 		} else {
@@ -1416,14 +1473,27 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			rows, err = tx.Query(r.Context(), `
-				SELECT id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name,
-				       to_char(next_session_date, 'YYYY-MM-DD'), next_session_time, next_session_note,
-				       frozen_at, to_char(frozen_until, 'YYYY-MM-DD'), freeze_reason,
-				       to_char(expires_at, 'YYYY-MM-DD'), transferred_from_package_id, created_at
-				FROM packages
-				WHERE tenant_id = $1
-				ORDER BY created_at DESC
+				SELECT p.id, p.tenant_id, p.customer_id, p.service_id, p.sub_type, p.bundle_id, p.total_sessions, p.remaining_sessions,
+				       p.package_price::float8, p.unit_list_price_snapshot::float8, p.status, p.zone_names, p.assigned_staff_name, p.next_session_staff_name,
+				       to_char(p.next_session_date, 'YYYY-MM-DD'), p.next_session_time, p.next_session_note,
+				       p.frozen_at, to_char(p.frozen_until, 'YYYY-MM-DD'), p.freeze_reason,
+				       to_char(p.expires_at, 'YYYY-MM-DD'), p.transferred_from_package_id,
+				       ls.created_at,
+				       COALESCE(BTRIM(ls.metadata->>'device_name'), ''),
+				       COALESCE(BTRIM(ls.metadata->>'energy_joule'), ''),
+				       COALESCE(BTRIM(ls.metadata->>'pulse_ms'), ''),
+				       COALESCE(BTRIM(ls.metadata->>'spot_mm'), ''),
+				       p.created_at
+				FROM packages p
+				LEFT JOIN LATERAL (
+					SELECT pe.created_at, pe.metadata
+					FROM package_events pe
+					WHERE pe.tenant_id = $1 AND pe.package_id = p.id AND pe.event_type = 'session_used'
+					ORDER BY pe.created_at DESC
+					LIMIT 1
+				) ls ON TRUE
+				WHERE p.tenant_id = $1
+				ORDER BY p.created_at DESC
 				LIMIT $2 OFFSET $3
 			`, claims.TenantID, limit, offset)
 		}
@@ -1441,7 +1511,9 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 				&p.PackagePrice, &p.UnitListPriceSnapshot, &p.Status, &rawZones, &p.AssignedStaffName, &p.NextSessionStaffName,
 				&p.NextSessionDate, &p.NextSessionTime, &p.NextSessionNote,
 				&p.FrozenAt, &p.FrozenUntil, &p.FreezeReason,
-				&p.ExpiresAt, &p.TransferredFromPackageID, &p.CreatedAt,
+				&p.ExpiresAt, &p.TransferredFromPackageID,
+				&p.LastSessionAt, &p.LastDeviceName, &p.LastEnergyJoule, &p.LastPulseMS, &p.LastSpotMM,
+				&p.CreatedAt,
 			); err != nil {
 				return err
 			}

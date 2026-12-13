@@ -12,12 +12,26 @@ import (
 func TestEmbeddedStaticAssetsAndScriptIntegrity(t *testing.T) {
 	handler := Handler()
 
-	// 1. index.html must load cleanly and reference valid embedded scripts/styles
+	// 1. index.html must load cleanly, emit a build ETag, and return 304 on matching If-None-Match
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /: expected 200, got %d", rec.Code)
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Fatalf("GET /: expected non-empty ETag header for cache revalidation")
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-cache") {
+		t.Fatalf("GET /: expected Cache-Control no-cache, got %q", cc)
+	}
+	req304 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	handler.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("GET / with matching If-None-Match: expected 304, got %d", rec304.Code)
 	}
 	html := rec.Body.String()
 

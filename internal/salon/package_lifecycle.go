@@ -490,6 +490,11 @@ type useSessionRequest struct {
 	Note                 string   `json:"note,omitempty"`
 	ZoneNames            []string `json:"zone_names,omitempty"`
 	StaffName            string   `json:"staff_name,omitempty"`
+	DeviceName           string   `json:"device_name,omitempty"`
+	EnergyJoule          string   `json:"energy_joule,omitempty"`
+	PulseMS              string   `json:"pulse_ms,omitempty"`
+	SpotMM               string   `json:"spot_mm,omitempty"`
+	SkinReaction         string   `json:"skin_reaction,omitempty"`
 	NextSessionStaffName string   `json:"next_session_staff_name,omitempty"`
 	NextSessionDate      string   `json:"next_session_date,omitempty"` // YYYY-MM-DD
 	NextSessionTime      string   `json:"next_session_time,omitempty"` // HH:MM
@@ -497,15 +502,20 @@ type useSessionRequest struct {
 }
 
 type customerSessionItemDTO struct {
-	ID          uuid.UUID `json:"id"`
-	PackageID   uuid.UUID `json:"package_id"`
-	ServiceName string    `json:"service_name"`
-	SessionNo   int       `json:"session_no"`
-	TotalSess   int       `json:"total_sessions"`
-	ZoneNames   []string  `json:"zone_names"`
-	StaffName   string    `json:"staff_name,omitempty"`
-	Note        string    `json:"note"`
-	PerformedAt time.Time `json:"performed_at"`
+	ID           uuid.UUID `json:"id"`
+	PackageID    uuid.UUID `json:"package_id"`
+	ServiceName  string    `json:"service_name"`
+	SessionNo    int       `json:"session_no"`
+	TotalSess    int       `json:"total_sessions"`
+	ZoneNames    []string  `json:"zone_names"`
+	StaffName    string    `json:"staff_name,omitempty"`
+	DeviceName   string    `json:"device_name,omitempty"`
+	EnergyJoule  string    `json:"energy_joule,omitempty"`
+	PulseMS      string    `json:"pulse_ms,omitempty"`
+	SpotMM       string    `json:"spot_mm,omitempty"`
+	SkinReaction string    `json:"skin_reaction,omitempty"`
+	Note         string    `json:"note"`
+	PerformedAt  time.Time `json:"performed_at"`
 }
 
 // UsePackageSession handles POST /api/v1/packages/{id}/use-session.
@@ -614,6 +624,21 @@ func (h *Handler) UsePackageSession(w http.ResponseWriter, r *http.Request) {
 		}
 		if stName := strings.TrimSpace(req.StaffName); stName != "" {
 			metaObj["staff_name"] = stName
+		}
+		if v := strings.TrimSpace(req.DeviceName); v != "" {
+			metaObj["device_name"] = v
+		}
+		if v := strings.TrimSpace(req.EnergyJoule); v != "" {
+			metaObj["energy_joule"] = v
+		}
+		if v := strings.TrimSpace(req.PulseMS); v != "" {
+			metaObj["pulse_ms"] = v
+		}
+		if v := strings.TrimSpace(req.SpotMM); v != "" {
+			metaObj["spot_mm"] = v
+		}
+		if v := strings.TrimSpace(req.SkinReaction); v != "" {
+			metaObj["skin_reaction"] = v
 		}
 		meta, _ := json.Marshal(metaObj)
 		_, err := tx.Exec(r.Context(), `
@@ -730,13 +755,23 @@ func (h *Handler) ListCustomerSessions(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			var meta struct {
-				SessionNo int      `json:"session_no"`
-				ZoneNames []string `json:"zone_names"`
-				StaffName string   `json:"staff_name"`
+				SessionNo    int      `json:"session_no"`
+				ZoneNames    []string `json:"zone_names"`
+				StaffName    string   `json:"staff_name"`
+				DeviceName   string   `json:"device_name"`
+				EnergyJoule  string   `json:"energy_joule"`
+				PulseMS      string   `json:"pulse_ms"`
+				SpotMM       string   `json:"spot_mm"`
+				SkinReaction string   `json:"skin_reaction"`
 			}
 			_ = json.Unmarshal(rawMeta, &meta)
 			it.SessionNo = meta.SessionNo
 			it.StaffName = strings.TrimSpace(meta.StaffName)
+			it.DeviceName = strings.TrimSpace(meta.DeviceName)
+			it.EnergyJoule = strings.TrimSpace(meta.EnergyJoule)
+			it.PulseMS = strings.TrimSpace(meta.PulseMS)
+			it.SpotMM = strings.TrimSpace(meta.SpotMM)
+			it.SkinReaction = strings.TrimSpace(meta.SkinReaction)
 			if meta.ZoneNames != nil {
 				it.ZoneNames = meta.ZoneNames
 			} else {
@@ -1128,9 +1163,14 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateCustomerSessionRequest struct {
-	Note        *string `json:"note,omitempty"`
-	SessionDate *string `json:"session_date,omitempty"` // YYYY-MM-DD
-	StaffName   *string `json:"staff_name,omitempty"`
+	Note         *string `json:"note,omitempty"`
+	SessionDate  *string `json:"session_date,omitempty"` // YYYY-MM-DD
+	StaffName    *string `json:"staff_name,omitempty"`
+	DeviceName   *string `json:"device_name,omitempty"`
+	EnergyJoule  *string `json:"energy_joule,omitempty"`
+	PulseMS      *string `json:"pulse_ms,omitempty"`
+	SpotMM       *string `json:"spot_mm,omitempty"`
+	SkinReaction *string `json:"skin_reaction,omitempty"`
 }
 
 // UpdateCustomerSession handles PATCH /api/v1/customers/{id}/sessions/{eventId}.
@@ -1204,15 +1244,26 @@ func (h *Handler) UpdateCustomerSession(w http.ResponseWriter, r *http.Request) 
 		}
 
 		newMeta := rawMeta
-		if req.StaffName != nil {
+		if req.StaffName != nil || req.DeviceName != nil || req.EnergyJoule != nil || req.PulseMS != nil || req.SpotMM != nil || req.SkinReaction != nil {
 			metaMap := make(map[string]any)
 			_ = json.Unmarshal(rawMeta, &metaMap)
-			stName := strings.TrimSpace(*req.StaffName)
-			if stName != "" {
-				metaMap["staff_name"] = stName
-			} else {
-				delete(metaMap, "staff_name")
+			setOptMeta := func(key string, ptr *string) {
+				if ptr == nil {
+					return
+				}
+				v := strings.TrimSpace(*ptr)
+				if v != "" {
+					metaMap[key] = v
+				} else {
+					delete(metaMap, key)
+				}
 			}
+			setOptMeta("staff_name", req.StaffName)
+			setOptMeta("device_name", req.DeviceName)
+			setOptMeta("energy_joule", req.EnergyJoule)
+			setOptMeta("pulse_ms", req.PulseMS)
+			setOptMeta("spot_mm", req.SpotMM)
+			setOptMeta("skin_reaction", req.SkinReaction)
 			if encoded, mErr := json.Marshal(metaMap); mErr == nil {
 				newMeta = encoded
 			}

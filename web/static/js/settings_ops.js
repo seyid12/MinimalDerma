@@ -27,11 +27,17 @@ function applyRoleBasedUI() {
     setServicesSubTab('catalog');
   }
 
-  // Customers list: hide finance KPI, overdue filter, bulk select & create button for specialist
+  // Customers list: hide finance KPI, overdue filter, bulk select, retention, CSV & create button for specialist
   $('#open-new-cust-btn')?.classList.toggle('hidden', isSpecialist);
+  $('#cust-export-csv-btn')?.classList.toggle('hidden', isSpecialist);
+  $('#cust-tab-retention')?.classList.toggle('hidden', isSpecialist);
+  $('#low-stock-nav-pill')?.classList.toggle('hidden', isSpecialist || !$('#low-stock-nav-pill')?.textContent?.trim());
   $('#kpi-overdue-card')?.classList.toggle('hidden', isSpecialist);
   $('#filter-overdue-btn')?.classList.toggle('hidden', isSpecialist);
   document.querySelector('#sec-customers th.bulk-cb-cell')?.classList.toggle('hidden', isSpecialist);
+  if (isSpecialist && state.customersSubTab === 'retention' && typeof setCustomersSubTab === 'function') {
+    setCustomersSubTab('list');
+  }
 
   // Customer detail: hide finance cards, tabs, destructive menu & write buttons for specialist
   $('#detail-header-sale-btn')?.classList.toggle('hidden', isSpecialist);

@@ -188,6 +188,8 @@ func (h *Handler) AnonymizeCustomer(w http.ResponseWriter, r *http.Request) {
 			    occupation = '',
 			    hair_type = '',
 			    skin_concern = '',
+			    medical_flags = '[]'::jsonb,
+			    medical_alert = '',
 			    whatsapp_opt_in = FALSE,
 			    email_opt_in = FALSE,
 			    blacklist_reason = ''

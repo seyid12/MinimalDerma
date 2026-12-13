@@ -189,9 +189,42 @@ func (s *Service) DeleteInstallment(ctx context.Context, tenantID, installmentID
 	})
 }
 
+// adjustProductStockTx updates tracked product inventory atomically (deltaSign = -1 on sale, +1 on restore).
+func adjustProductStockTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, items []ProductSaleItem, deltaSign int) error {
+	if len(items) == 0 || deltaSign == 0 {
+		return nil
+	}
+	for _, it := range items {
+		name := strings.TrimSpace(it.Name)
+		qty := it.Qty
+		if name == "" || qty <= 0 {
+			continue
+		}
+		delta := qty * deltaSign
+		if _, err := tx.Exec(ctx, `
+			UPDATE products
+			SET stock_qty = GREATEST(0, stock_qty + $1)
+			WHERE tenant_id = $2
+			  AND track_stock = TRUE
+			  AND LOWER(name) = LOWER($3)
+		`, delta, tenantID, name); err != nil {
+			return fmt.Errorf("adjust product stock: %w", err)
+		}
+	}
+	return nil
+}
+
 // DeleteReceivable removes a receivable along with all its installments and linked payment transactions.
 func (s *Service) DeleteReceivable(ctx context.Context, tenantID, receivableID uuid.UUID) error {
 	return s.db.WithTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var rawProds []byte
+		_ = tx.QueryRow(ctx, `
+			SELECT COALESCE(product_items, '[]'::jsonb)
+			FROM receivables
+			WHERE id = $1 AND tenant_id = $2
+			FOR UPDATE
+		`, receivableID, tenantID).Scan(&rawProds)
+
 		if _, err := tx.Exec(ctx, `
 			DELETE FROM payment_transactions
 			WHERE receivable_id = $1 AND tenant_id = $2
@@ -207,6 +240,11 @@ func (s *Service) DeleteReceivable(ctx context.Context, tenantID, receivableID u
 		}
 		if tag.RowsAffected() == 0 {
 			return fmt.Errorf("%w: alacak kaydı bulunamadı", ErrNotFound)
+		}
+		if restored := UnmarshalProductItems(rawProds); len(restored) > 0 {
+			if err := adjustProductStockTx(ctx, tx, tenantID, restored, +1); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

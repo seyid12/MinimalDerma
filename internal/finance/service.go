@@ -178,6 +178,11 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 			return fmt.Errorf("insert receivable: %w", err)
 		}
 
+		// Automatically decrement tracked retail product inventory for bundled products.
+		if err := adjustProductStockTx(ctx, tx, tenantID, cleanProducts, -1); err != nil {
+			return err
+		}
+
 		// 3. Insert installment schedule.
 		for _, item := range schedule {
 			if _, err := tx.Exec(ctx, `
@@ -257,6 +262,12 @@ func (s *Service) CreateReceivable(ctx context.Context, tenantID, actorUserID uu
 		return nil, err
 	}
 
+	cleanProducts, _ := NormalizeProductItems(in.ProductItems)
+	productsJSON, err := json.Marshal(cleanProducts)
+	if err != nil {
+		productsJSON = []byte("[]")
+	}
+
 	var receivableID uuid.UUID
 	err = s.db.WithTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var exists bool
@@ -268,10 +279,14 @@ func (s *Service) CreateReceivable(ctx context.Context, tenantID, actorUserID uu
 		}
 
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO receivables (tenant_id, customer_id, appointment_id, description, total_amount, paid_amount, status)
-			VALUES ($1, $2, $3, $4, $5, 0, 'open')
+			INSERT INTO receivables (tenant_id, customer_id, appointment_id, description, total_amount, paid_amount, status, product_items)
+			VALUES ($1, $2, $3, $4, $5, 0, 'open', $6::jsonb)
 			RETURNING id
-		`, tenantID, in.CustomerID, in.AppointmentID, in.Description, Round2(in.TotalAmount)).Scan(&receivableID); err != nil {
+		`, tenantID, in.CustomerID, in.AppointmentID, in.Description, Round2(in.TotalAmount), productsJSON).Scan(&receivableID); err != nil {
+			return err
+		}
+
+		if err := adjustProductStockTx(ctx, tx, tenantID, cleanProducts, -1); err != nil {
 			return err
 		}
 

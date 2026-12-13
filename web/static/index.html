@@ -124,6 +124,15 @@
           </div>
         </div>
 
+        <div id="customers-subtabs-bar" class="toolbar" style="margin-bottom:12px;">
+          <div class="pill-row" style="flex-wrap:wrap;">
+            <button type="button" class="btn ghost active-filter" data-customers-subtab="list" id="cust-tab-list">Aktif Müşteriler</button>
+            <button type="button" class="btn ghost" data-customers-subtab="retention" id="cust-tab-retention">Geri Kazanım & Doğum Günü</button>
+          </div>
+          <div id="low-stock-nav-pill" class="hidden"></div>
+        </div>
+
+        <div id="customers-list-wrap">
         <div class="toolbar">
           <div class="search-group">
             <input id="cust-search" class="search-input" type="search" placeholder="Müşteri adı veya telefon ara..." />
@@ -146,6 +155,7 @@
           </div>
           <div class="pill-row">
             <button type="button" class="btn danger-outline hidden" data-bulk-delete="customers">Seçilenleri Sil (0)</button>
+            <button id="cust-export-csv-btn" class="btn ghost" type="button" title="Müşteri listesini Excel (.csv) olarak indir">Excel (.csv)</button>
             <button id="open-new-cust-btn" class="btn primary" type="button">+ Yeni Müşteri</button>
           </div>
         </div>
@@ -168,6 +178,80 @@
             </table>
           </div>
           <div id="customers-pager" class="pager-bar hidden"></div>
+        </div>
+        </div>
+
+        <div id="customers-retention-wrap" class="hidden">
+          <div id="retention-low-stock-card" class="card hidden" style="margin-bottom:16px;border-color:rgba(239,68,68,0.45);">
+            <div class="card-header">
+              <div>
+                <h3>⚠️ Kritik Stok Uyarısı</h3>
+                <div class="muted small">Kritik seviyenin altına düşen veya tükenen ürünler.</div>
+              </div>
+            </div>
+            <div id="retention-low-stock-list" class="stack-list"></div>
+          </div>
+
+          <div class="two-col">
+            <div class="card" style="padding:0;">
+              <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div>
+                  <h3 style="margin:0;">Uzun Süredir Gelmeyenler</h3>
+                  <div class="muted small">Aktif paketi olup seansını aksatan müşteriler (<span id="retention-dormant-count">0 müşteri</span>)</div>
+                </div>
+                <select id="retention-days-select" class="toolbar-select compact" title="Gün eşiği">
+                  <option value="30">30+ gün</option>
+                  <option value="45" selected>45+ gün</option>
+                  <option value="60">60+ gün</option>
+                  <option value="90">90+ gün</option>
+                </select>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Müşteri</th>
+                      <th>Aktif Paket</th>
+                      <th>Son Ziyaret</th>
+                      <th style="text-align:right;width:155px;">İşlem</th>
+                    </tr>
+                  </thead>
+                  <tbody id="retention-dormant-body">
+                    <tr><td colspan="4" class="muted">Yükleniyor...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card" style="padding:0;">
+              <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div>
+                  <h3 style="margin:0;">🎂 Yaklaşan Doğum Günleri</h3>
+                  <div class="muted small">Kutlama ve özel kampanya için (<span id="retention-birthday-count">0 müşteri</span>)</div>
+                </div>
+                <select id="retention-bday-select" class="toolbar-select compact" title="Gün aralığı">
+                  <option value="7">7 gün</option>
+                  <option value="14" selected>14 gün</option>
+                  <option value="30">30 gün</option>
+                </select>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Müşteri</th>
+                      <th>Doğum Günü</th>
+                      <th>Durum</th>
+                      <th style="text-align:right;width:170px;">İşlem</th>
+                    </tr>
+                  </thead>
+                  <tbody id="retention-birthday-body">
+                    <tr><td colspan="4" class="muted">Yükleniyor...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -198,6 +282,8 @@
             </div>
           </div>
         </div>
+
+        <div id="detail-medical-banner" class="medical-alert-banner hidden" style="margin-bottom:14px;"></div>
 
         <div id="detail-blacklist-banner" class="settle-banner balance_due hidden" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <div id="detail-blacklist-text"></div>
@@ -427,6 +513,7 @@
           </div>
           <div class="pill-row">
             <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="installments">Seçilenleri Sil (0)</button>
+            <button type="button" id="inst-export-csv-btn" class="btn xs ghost" title="Bu listedeki taksitleri Excel (.csv) olarak indir">Excel (.csv)</button>
             <div id="inst-summary-label" class="muted small"></div>
           </div>
         </div>
@@ -535,6 +622,7 @@
             </div>
           </div>
           <div class="pill-row">
+            <button type="button" id="cash-export-csv-btn" class="btn ghost" title="Filtrelenen kasa hareketlerini Excel (.csv) olarak indir">Excel (.csv)</button>
             <button type="button" id="cash-print-btn" class="btn primary">Z-Raporu Yazdır (A4)</button>
           </div>
         </div>
@@ -761,12 +849,32 @@
                 <div class="muted small">Sık sattığınız krem, serum, güneş kremi gibi ürünleri buraya ekleyebilir veya satış anında elle yazabilirsiniz.</div>
               </div>
             </div>
-            <form id="product-form" class="inline-form" style="margin-bottom:12px;">
-              <input name="name" placeholder="Ürün adı (Örn: Güneş Kremi SPF 50)" required style="flex:2;" />
-              <input name="default_price" type="number" min="0" step="0.01" placeholder="Varsayılan Fiyat (₺)" style="max-width:170px;" />
-              <button class="btn primary" type="submit">Ürün Ekle</button>
+            <form id="product-form" class="form-stack" style="margin-bottom:14px;">
+              <div class="grid-3">
+                <label>Ürün Adı
+                  <input name="name" placeholder="Örn: Güneş Kremi SPF 50" required />
+                </label>
+                <label>Varsayılan Fiyat (₺)
+                  <input name="default_price" type="number" min="0" step="0.01" placeholder="Örn: 650" />
+                </label>
+                <div class="grid-2">
+                  <label>Stok Adedi
+                    <input name="stock_qty" type="number" min="0" step="1" placeholder="Opsiyonel" />
+                  </label>
+                  <label>Kritik Eşik
+                    <input name="low_stock_threshold" type="number" min="0" step="1" value="3" />
+                  </label>
+                </div>
+              </div>
+              <div class="pill-row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                <label class="inline-check small">
+                  <input type="checkbox" name="track_stock" id="prod-track-stock-cb" />
+                  Stok takibini aç (satış yapıldıkça stok otomatik düşer, kritik eşik altında uyarı verir)
+                </label>
+                <button class="btn primary" type="submit">Ürün Ekle</button>
+              </div>
             </form>
-            <div id="products-list" class="pill-row"></div>
+            <div id="products-list" class="stack-list"></div>
           </div>
         </div>
 
@@ -928,9 +1036,19 @@
           <select id="new-cust-staff-select" data-staff-select="new-cust-staff-manual"></select>
         </label>
         <input id="new-cust-staff-manual" class="hidden" placeholder="Yeni personel adını yazın (Örn: Elif Hanım)" />
-        <label>Cilt Tipi / Not (Opsiyonel)
-          <input name="skin_type_notes" placeholder="Örn: Hassas cilt, Tip III" />
-        </label>
+        <div class="grid-2">
+          <label>Doğum Tarihi (Opsiyonel)
+            <input name="birth_date" type="date" />
+          </label>
+          <label>Cilt Tipi / Not (Opsiyonel)
+            <input name="skin_type_notes" placeholder="Örn: Hassas cilt, Tip III" />
+          </label>
+        </div>
+        <div class="split-box" style="padding:10px 12px;">
+          <div class="small" style="font-weight:600;color:var(--danger-fg);margin-bottom:6px;">⚕️ Medikal Uyarılar (Opsiyonel — Uzman ekranında kırmızı uyarı olarak görünür)</div>
+          <div id="new-cust-med-flags" class="zone-chip-grid" style="margin-bottom:8px;"></div>
+          <input name="medical_alert" id="new-cust-med-alert" placeholder="Acil medikal not (Örn: Roaccutane kullanıyor, yüz bölgesine lazer yapılmaz)" />
+        </div>
         <button class="btn primary full" type="submit">Müşteriyi Kaydet</button>
       </form>
     </div>
@@ -1005,6 +1123,8 @@
         <button type="button" class="btn xs ghost" data-close-modal="use-session-modal">Kapat</button>
       </div>
       <p id="use-session-info" class="muted small" style="margin-top:0;"></p>
+      <div id="use-session-medical-banner" class="medical-alert-banner hidden" style="margin-bottom:10px;"></div>
+      <div id="use-session-early-banner" class="settle-banner refund small hidden" style="margin-bottom:10px;"></div>
       <form id="use-session-form" class="form-stack">
         <input type="hidden" id="use-session-pkg-id" />
         <label>Bu Seansa Giren Personel
@@ -1012,8 +1132,33 @@
         </label>
         <input id="use-session-staff-manual" class="hidden" placeholder="Personel adını yazın (Örn: Elif Hanım)" />
         <div id="use-session-staff-hint" class="muted small hidden"></div>
+        <div class="split-box" style="padding:10px 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <span class="small" style="font-weight:600;">⚡ Lazer / Cihaz Doz Parametreleri (Opsiyonel)</span>
+            <span id="use-session-prev-dose-hint" class="badge neutral hidden"></span>
+          </div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <label>Cihaz / Başlık
+              <input id="use-session-device" placeholder="Örn: Alexandrite, Buz Lazer, Diode" />
+            </label>
+            <label>Enerji (Joule)
+              <input id="use-session-joule" placeholder="Örn: 14 J" />
+            </label>
+          </div>
+          <div class="grid-3">
+            <label>Atım (ms)
+              <input id="use-session-pulse" placeholder="Örn: 10 ms" />
+            </label>
+            <label>Spot (mm)
+              <input id="use-session-spot" placeholder="Örn: 18 mm" />
+            </label>
+            <label>Cilt Reaksiyonu
+              <input id="use-session-reaction" placeholder="Örn: Normal, hafif kızarıklık" />
+            </label>
+          </div>
+        </div>
         <label>Seans Notu (Opsiyonel)
-          <input id="use-session-note" placeholder="Örn: 16 Joule, tüm bacak + koltuk altı yapıldı" />
+          <input id="use-session-note" placeholder="Örn: Tüm bacak + koltuk altı yapıldı" />
         </label>
         <div id="use-session-next-staff-wrap" style="border-top:1px dashed var(--border);padding-top:10px;">
           <div class="grid-2">
@@ -1147,9 +1292,14 @@
             <input name="phone" id="edit-cust-phone" required />
           </label>
         </div>
-        <label>Ev Adresi
-          <input name="address" id="edit-cust-address" placeholder="Sözleşme ve onam formlarında otomatik dolar" />
-        </label>
+        <div class="grid-2">
+          <label>Ev Adresi
+            <input name="address" id="edit-cust-address" placeholder="Sözleşme ve onam formlarında otomatik dolar" />
+          </label>
+          <label>Doğum Tarihi (Doğum Günü Takibi & Formlar)
+            <input name="birth_date" id="edit-cust-birth" type="date" />
+          </label>
+        </div>
         <label>Özel / Tercih Edilen Personel (Opsiyonel)
           <select id="edit-cust-staff-select" data-staff-select="edit-cust-staff-manual"></select>
         </label>
@@ -1164,6 +1314,11 @@
           <label>Cilt Sorunu / Endişe
             <input name="skin_concern" id="edit-cust-concern" placeholder="Örn: Leke, akne, nem" />
           </label>
+        </div>
+        <div class="split-box" style="padding:10px 12px;">
+          <div class="small" style="font-weight:600;color:var(--danger-fg);margin-bottom:6px;">⚕️ Medikal Uyarılar (Müşteri kartında ve seans ekranında kırmızı uyarı bandı olarak görünür)</div>
+          <div id="edit-cust-med-flags" class="zone-chip-grid" style="margin-bottom:8px;"></div>
+          <input name="medical_alert" id="edit-cust-med-alert" placeholder="Acil medikal not (Örn: İlaç alerjisi, kalp pili, gebelik)" />
         </div>
         <button class="btn primary full" type="submit">Bilgileri Kaydet</button>
       </form>
@@ -1310,8 +1465,27 @@
           <select id="edit-sess-staff-select" data-staff-select="edit-sess-staff-manual"></select>
         </label>
         <input id="edit-sess-staff-manual" class="hidden" placeholder="Personel adını yazın" />
+        <div class="grid-2">
+          <label>Cihaz / Başlık
+            <input id="edit-sess-device" placeholder="Örn: Alexandrite, Buz Lazer" />
+          </label>
+          <label>Enerji (Joule)
+            <input id="edit-sess-joule" placeholder="Örn: 14 J" />
+          </label>
+        </div>
+        <div class="grid-3">
+          <label>Atım (ms)
+            <input id="edit-sess-pulse" placeholder="Örn: 10 ms" />
+          </label>
+          <label>Spot (mm)
+            <input id="edit-sess-spot" placeholder="Örn: 18 mm" />
+          </label>
+          <label>Cilt Reaksiyonu
+            <input id="edit-sess-reaction" placeholder="Örn: Normal" />
+          </label>
+        </div>
         <label>Seans Notu
-          <input id="edit-sess-note" placeholder="Örn: 16 Joule, tüm bacak yapıldı" />
+          <input id="edit-sess-note" placeholder="Örn: Tüm bacak yapıldı" />
         </label>
         <button class="btn primary full" type="submit">Seansı Güncelle</button>
       </form>
@@ -1674,6 +1848,7 @@
   <script src="/js/finance_ops.js"></script>
   <script src="/js/sessions_calendar.js"></script>
   <script src="/js/settings_ops.js"></script>
+  <script src="/js/clinical_ops.js"></script>
   <script src="/js/events_sales.js"></script>
   <script src="/js/events_finance.js"></script>
   <script src="/js/events_sessions.js"></script>

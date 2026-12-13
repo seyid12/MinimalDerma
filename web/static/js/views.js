@@ -94,6 +94,7 @@ function renderCustomersList() {
             ${isSpec ? '' : `<td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="customers" value="${escapeHTML(c.id)}" /></td>`}
             <td>
               <strong>${escapeHTML(c.full_name)}</strong>
+              ${typeof hasMedicalWarning === 'function' && hasMedicalWarning(c) ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML([...(c.medical_flags || []), c.medical_alert || ''].filter(Boolean).join(' • ')) + '">⚕️ Medikal</span>' : ''}
               ${c.is_blacklisted ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML(c.blacklist_reason || 'Kara Liste') + '">Kara Liste</span>' : ''}
               <div class="muted small">${escapeHTML(c.phone)}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
             </td>
@@ -297,6 +298,7 @@ function renderSessionRowHTML(s, includeBulkCb = true) {
           <span class="badge neutral">${s.session_no}. Seans / ${s.total_sessions}</span>
           ${staffBadge}
           <span class="muted small" style="margin-left:6px;">${escapeHTML(dt)}${escapeHTML(zTxt)}</span>
+          ${typeof formatLaserParamsBadgeHTML === 'function' ? formatLaserParamsBadgeHTML(s) : ''}
           ${s.note ? `<div class="muted small" style="margin-top:2px;">Not: ${escapeHTML(s.note)}</div>` : ''}
         </div>
       </div>
@@ -665,6 +667,17 @@ async function renderCustomerDetail(customerId) {
     detailBadge.className = 'badge pending';
   } else {
     detailBadge.className = 'badge cancelled hidden';
+  }
+
+  const medBanner = $('#detail-medical-banner');
+  if (medBanner) {
+    if (typeof hasMedicalWarning === 'function' && hasMedicalWarning(c)) {
+      medBanner.innerHTML = buildMedicalAlertBannerHTML(c);
+      medBanner.classList.remove('hidden');
+    } else {
+      medBanner.innerHTML = '';
+      medBanner.classList.add('hidden');
+    }
   }
 
   const blBanner = $('#detail-blacklist-banner');
@@ -1274,6 +1287,9 @@ function renderUpcomingSessionsTab() {
           if (it.note) {
             staffHTML += `<div class="muted small" style="margin-top:2px;">Not: ${escapeHTML(it.note)}</div>`;
           }
+          if (typeof formatLaserParamsBadgeHTML === 'function') {
+            staffHTML += formatLaserParamsBadgeHTML(it);
+          }
           return `
             <tr>
               <td>
@@ -1350,6 +1366,7 @@ function renderUpcomingSessionsTab() {
             <td>${schedHTML}</td>
             <td>
               <a href="#" style="color:var(--text);font-weight:600;text-decoration:none;" data-action="open-customer" data-id="${escapeHTML(it.customer_id)}">${escapeHTML(it.customer_name)}</a>
+              ${typeof hasMedicalWarning === 'function' && hasMedicalWarning(it) ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML([...(it.medical_flags || []), it.medical_alert || ''].filter(Boolean).join(' • ')) + '">⚕️ Medikal</span>' : ''}
               <div class="muted small">${escapeHTML(it.customer_phone || '')}</div>
             </td>
             <td>
@@ -1485,6 +1502,7 @@ function renderArchiveTab() {
             <td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="archive-customers" value="${escapeHTML(c.id)}" /></td>
             <td>
               <strong>${escapeHTML(c.full_name)}</strong>
+              ${typeof hasMedicalWarning === 'function' && hasMedicalWarning(c) ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML([...(c.medical_flags || []), c.medical_alert || ''].filter(Boolean).join(' • ')) + '">⚕️ Medikal</span>' : ''}
               ${c.is_blacklisted ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML(c.blacklist_reason || 'Kara Liste') + '">Kara Liste</span>' : ''}
               <div class="muted small">${escapeHTML(c.phone)}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
             </td>
@@ -1553,12 +1571,46 @@ function renderServicesTab() {
   const prodListEl = $('#products-list');
   if (prodListEl) {
     prodListEl.innerHTML = state.products.length
-      ? state.products.map((p) => `
-          <span class="zone-chip">
-            ${escapeHTML(p.name)}${Number(p.default_price || 0) > 0 ? ` (${escapeHTML(formatMoney(p.default_price))})` : ''}
-            <button type="button" class="btn xs ghost" style="padding:1px 6px;border:0;" data-action="delete-product" data-id="${escapeHTML(p.id)}" title="Sil">×</button>
-          </span>`).join('')
-      : '<span class="muted small">Henüz kayıtlı ürün yok. İsterseniz buradan ekleyebilir veya müşteri ekranından "+ Ürün Sat" ile doğrudan yazabilirsiniz.</span>';
+      ? state.products.map((p) => {
+          let stockBadge = '<span class="badge neutral">Stok Takibi Kapalı</span>';
+          if (p.track_stock) {
+            if (Number(p.stock_qty || 0) <= 0) {
+              stockBadge = '<span class="badge overdue">Tükendi (0)</span>';
+            } else if (p.is_low_stock || Number(p.stock_qty || 0) <= Number(p.low_stock_threshold ?? 3)) {
+              stockBadge = `<span class="badge pending">Kritik Stok: ${p.stock_qty} (Eşik: ${p.low_stock_threshold})</span>`;
+            } else {
+              stockBadge = `<span class="badge confirmed">Stok: ${p.stock_qty} adet</span>`;
+            }
+          }
+          return `
+            <div class="inst-row">
+              <div>
+                <strong>${escapeHTML(p.name)}</strong>
+                ${Number(p.default_price || 0) > 0 ? `<span class="muted small" style="margin-left:6px;">${escapeHTML(formatMoney(p.default_price))}</span>` : ''}
+                <span style="margin-left:6px;">${stockBadge}</span>
+              </div>
+              <div class="pill-row">
+                <button type="button" class="btn xs ghost" data-action="adjust-product-stock" data-id="${escapeHTML(p.id)}" data-delta="-1" title="Stoğu 1 azalt">−1</button>
+                <button type="button" class="btn xs ghost" data-action="adjust-product-stock" data-id="${escapeHTML(p.id)}" data-delta="1" title="Stoğu 1 artır">+1</button>
+                <button type="button" class="btn xs ghost" data-action="set-product-stock" data-id="${escapeHTML(p.id)}" title="Stok adedi ve kritik eşik belirle">Stok Ayarla</button>
+                <button type="button" class="btn xs danger-outline" data-action="delete-product" data-id="${escapeHTML(p.id)}">Sil</button>
+              </div>
+            </div>`;
+        }).join('')
+      : '<div class="muted small">Henüz kayıtlı ürün yok. İsterseniz buradan ekleyebilir veya müşteri ekranından "+ Ürün Sat" ile doğrudan yazabilirsiniz.</div>';
+  }
+
+  // Update subtle low-stock alert pill on Customers tab bar
+  const lowPill = $('#low-stock-nav-pill');
+  if (lowPill) {
+    const lowCount = (state.products || []).filter((p) => p.track_stock && (p.is_low_stock || Number(p.stock_qty || 0) <= Number(p.low_stock_threshold ?? 3))).length;
+    if (lowCount > 0 && !isSpecialistRole()) {
+      lowPill.innerHTML = `<button type="button" class="btn xs danger-outline" data-customers-subtab="retention">⚠️ ${lowCount} Kritik Stok</button>`;
+      lowPill.classList.remove('hidden');
+    } else {
+      lowPill.innerHTML = '';
+      lowPill.classList.add('hidden');
+    }
   }
 
   if (state.salonProfile) {

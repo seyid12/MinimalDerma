@@ -132,6 +132,11 @@ function initSalesAndPackageEvents() {
           customer_id: state.selectedCustomerId,
           description,
           total_amount: totalAmount,
+          product_items: items.map((it) => ({
+            name: it.name,
+            qty: it.qty,
+            unit_price: it.unitPrice,
+          })),
           down_payment: downPayment,
           installment_count: installmentCount,
           first_due_date: firstDue,

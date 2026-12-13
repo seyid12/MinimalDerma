@@ -35,6 +35,13 @@ type upcomingSessionDTO struct {
 	NextSessionTime      string     `json:"next_session_time,omitempty"`
 	NextSessionNote      string     `json:"next_session_note,omitempty"`
 	ScheduleStatus       string     `json:"schedule_status"` // today | overdue | upcoming | unscheduled
+	MedicalFlags         []string   `json:"medical_flags"`
+	MedicalAlert         string     `json:"medical_alert,omitempty"`
+	LastSessionAt        *time.Time `json:"last_session_at,omitempty"`
+	LastDeviceName       string     `json:"last_device_name,omitempty"`
+	LastEnergyJoule      string     `json:"last_energy_joule,omitempty"`
+	LastPulseMS          string     `json:"last_pulse_ms,omitempty"`
+	LastSpotMM           string     `json:"last_spot_mm,omitempty"`
 	CreatedAt            time.Time  `json:"created_at"`
 }
 
@@ -147,10 +154,24 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 				           WHEN p.next_session_date < $2::date THEN 'overdue'
 				           ELSE 'upcoming'
 				       END AS schedule_status,
+				       c.medical_flags,
+				       c.medical_alert,
+				       ls.created_at AS last_session_at,
+				       COALESCE(BTRIM(ls.metadata->>'device_name'), '') AS last_device_name,
+				       COALESCE(BTRIM(ls.metadata->>'energy_joule'), '') AS last_energy_joule,
+				       COALESCE(BTRIM(ls.metadata->>'pulse_ms'), '') AS last_pulse_ms,
+				       COALESCE(BTRIM(ls.metadata->>'spot_mm'), '') AS last_spot_mm,
 				       p.created_at
 				FROM packages p
 				JOIN customers c ON c.id = p.customer_id
 				JOIN services s ON s.id = p.service_id
+				LEFT JOIN LATERAL (
+					SELECT pe.created_at, pe.metadata
+					FROM package_events pe
+					WHERE pe.tenant_id = $1 AND pe.package_id = p.id AND pe.event_type = 'session_used'
+					ORDER BY pe.created_at DESC
+					LIMIT 1
+				) ls ON TRUE
 				WHERE p.tenant_id = $1
 				  AND c.tenant_id = $1
 				  AND s.tenant_id = $1
@@ -262,7 +283,9 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 			       effective_staff_name, staff_source,
 			       next_session_staff_name, assigned_staff_name, preferred_staff_name,
 			       next_session_date_str, next_session_time, next_session_note,
-			       schedule_status, created_at
+			       schedule_status, medical_flags, medical_alert,
+			       last_session_at, last_device_name, last_energy_joule, last_pulse_ms, last_spot_mm,
+			       created_at
 			FROM base
 			WHERE %s
 			ORDER BY %s
@@ -278,6 +301,7 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 		for rows.Next() {
 			var it upcomingSessionDTO
 			var rawZones []byte
+			var rawMedFlags []byte
 			if err := rows.Scan(
 				&it.PackageID, &it.CustomerID, &it.CustomerName, &it.CustomerPhone,
 				&it.ServiceID, &it.ServiceName, &it.SubType, &it.BundleID, &rawZones,
@@ -285,11 +309,14 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 				&it.EffectiveStaffName, &it.StaffSource,
 				&it.NextSessionStaffName, &it.AssignedStaffName, &it.PreferredStaffName,
 				&it.NextSessionDate, &it.NextSessionTime, &it.NextSessionNote,
-				&it.ScheduleStatus, &it.CreatedAt,
+				&it.ScheduleStatus, &rawMedFlags, &it.MedicalAlert,
+				&it.LastSessionAt, &it.LastDeviceName, &it.LastEnergyJoule, &it.LastPulseMS, &it.LastSpotMM,
+				&it.CreatedAt,
 			); err != nil {
 				return err
 			}
 			it.ZoneNames = unmarshalZoneNames(rawZones)
+			it.MedicalFlags = unmarshalMedicalFlags(rawMedFlags)
 			if claims.Role == auth.RoleSpecialist {
 				it.CustomerPhone = maskPhone(it.CustomerPhone)
 			}
@@ -326,6 +353,11 @@ type completedSessionListItemDTO struct {
 	TotalSessions int       `json:"total_sessions"`
 	ZoneNames     []string  `json:"zone_names"`
 	StaffName     string    `json:"staff_name,omitempty"`
+	DeviceName    string    `json:"device_name,omitempty"`
+	EnergyJoule   string    `json:"energy_joule,omitempty"`
+	PulseMS       string    `json:"pulse_ms,omitempty"`
+	SpotMM        string    `json:"spot_mm,omitempty"`
+	SkinReaction  string    `json:"skin_reaction,omitempty"`
 	Note          string    `json:"note"`
 	PerformedAt   time.Time `json:"performed_at"`
 }
@@ -392,6 +424,11 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 				       p.total_sessions,
 				       COALESCE(pe.metadata->'zone_names', p.zone_names, '[]'::jsonb) AS zone_names,
 				       COALESCE(BTRIM(pe.metadata->>'staff_name'), '') AS staff_name,
+				       COALESCE(BTRIM(pe.metadata->>'device_name'), '') AS device_name,
+				       COALESCE(BTRIM(pe.metadata->>'energy_joule'), '') AS energy_joule,
+				       COALESCE(BTRIM(pe.metadata->>'pulse_ms'), '') AS pulse_ms,
+				       COALESCE(BTRIM(pe.metadata->>'spot_mm'), '') AS spot_mm,
+				       COALESCE(BTRIM(pe.metadata->>'skin_reaction'), '') AS skin_reaction,
 				       pe.note,
 				       pe.created_at AS performed_at,
 				       (pe.created_at AT TIME ZONE $2)::date AS local_date
@@ -465,7 +502,7 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 		selectSQL := fmt.Sprintf(`%s
 			SELECT id, package_id, customer_id, customer_name, customer_phone,
 			       service_id, service_name, sub_type, session_no, total_sessions, zone_names,
-			       staff_name, note, performed_at
+			       staff_name, device_name, energy_joule, pulse_ms, spot_mm, skin_reaction, note, performed_at
 			FROM base
 			WHERE %s
 			ORDER BY %s
@@ -484,7 +521,7 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 			if err := rows.Scan(
 				&it.ID, &it.PackageID, &it.CustomerID, &it.CustomerName, &it.CustomerPhone,
 				&it.ServiceID, &it.ServiceName, &it.SubType, &it.SessionNo, &it.TotalSessions, &rawZones,
-				&it.StaffName, &it.Note, &it.PerformedAt,
+				&it.StaffName, &it.DeviceName, &it.EnergyJoule, &it.PulseMS, &it.SpotMM, &it.SkinReaction, &it.Note, &it.PerformedAt,
 			); err != nil {
 				return err
 			}

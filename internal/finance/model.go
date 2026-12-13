@@ -658,6 +658,7 @@ type ReceivableInput struct {
 	AppointmentID    *uuid.UUID          `json:"appointment_id,omitempty"`
 	Description      string              `json:"description"`
 	TotalAmount      float64             `json:"total_amount"`
+	ProductItems     []ProductSaleItem   `json:"product_items,omitempty"`
 	DownPayment      float64             `json:"down_payment"`
 	InstallmentCount int                 `json:"installment_count"`
 	FirstDueDate     string              `json:"first_due_date,omitempty"`

@@ -107,6 +107,7 @@ func classifyAuditRoute(method, pattern string) (routeAuditSpec, bool) {
 		"DELETE /api/v1/customers/{id}/forms/{formId}":         {Action: "form.delete", EntityType: "form", Severity: "critical", Label: "Müşteri formu / sözleşmesi silindi", ParamKey: "formId"},
 		// Catalog & Settings
 		"DELETE /api/v1/services/{id}":                         {Action: "service.delete", EntityType: "catalog", Severity: "critical", Label: "Hizmet katalogdan silindi", ParamKey: "id"},
+		"PATCH /api/v1/products/{id}":                          {Action: "product.update", EntityType: "catalog", Severity: "normal", Label: "Ürün bilgisi / stoğu güncellendi", ParamKey: "id"},
 		"DELETE /api/v1/products/{id}":                         {Action: "product.delete", EntityType: "catalog", Severity: "critical", Label: "Ürün katalogdan silindi", ParamKey: "id"},
 		"DELETE /api/v1/resources/{id}":                        {Action: "staff.delete", EntityType: "catalog", Severity: "critical", Label: "Personel / kaynak silindi", ParamKey: "id"},
 		"PUT /api/v1/settings/profile":                         {Action: "profile.update", EntityType: "settings", Severity: "normal", Label: "Salon profil / form başlığı güncellendi"},

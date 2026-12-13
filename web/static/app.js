@@ -154,6 +154,9 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#open-new-cust-btn').addEventListener('click', () => {
     $('#customer-form').reset();
     populateStaffPicker('#new-cust-staff-select', '#new-cust-staff-manual', '', '— Belirtilmedi (Fark Etmez) —');
+    if (typeof renderMedicalFlagCheckboxes === 'function') {
+      renderMedicalFlagCheckboxes('#new-cust-med-flags', []);
+    }
     $('#new-customer-modal').classList.remove('hidden');
   });
 
@@ -206,11 +209,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const fd = new FormData(e.target);
     try {
       const preferredStaff = await resolveStaffPickerValue('#new-cust-staff-select', '#new-cust-staff-manual');
+      const medFlags = typeof readMedicalFlagCheckboxes === 'function' ? readMedicalFlagCheckboxes('#new-cust-med-flags') : [];
+      const birthDate = String(fd.get('birth_date') || '').trim();
       const payload = {
         full_name: String(fd.get('full_name') || '').trim(),
         phone: normalizePhoneE164(fd.get('phone')),
+        birth_date: birthDate || null,
         skin_type_notes: String(fd.get('skin_type_notes') || '').trim(),
         preferred_staff_name: preferredStaff,
+        medical_flags: medFlags,
+        medical_alert: String(fd.get('medical_alert') || '').trim(),
         whatsapp_opt_in: true,
         email_opt_in: false,
       };
@@ -308,12 +316,19 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#product-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const rawQty = String(fd.get('stock_qty') || '').trim();
+    const qtyVal = rawQty !== '' ? Math.max(0, parseInt(rawQty, 10) || 0) : 0;
+    const thresholdVal = Math.max(0, parseInt(String(fd.get('low_stock_threshold') || '3'), 10) || 0);
+    const trackStock = fd.has('track_stock') || rawQty !== '';
     try {
       await api('/api/v1/products', {
         method: 'POST',
         body: JSON.stringify({
           name: String(fd.get('name') || '').trim(),
           default_price: Number(fd.get('default_price') || 0),
+          stock_qty: qtyVal,
+          low_stock_threshold: thresholdVal,
+          track_stock: trackStock,
         }),
       });
       e.target.reset();
@@ -336,16 +351,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const fd = new FormData(e.target);
     try {
       const preferredStaff = await resolveStaffPickerValue('#edit-cust-staff-select', '#edit-cust-staff-manual');
+      const medFlags = typeof readMedicalFlagCheckboxes === 'function' ? readMedicalFlagCheckboxes('#edit-cust-med-flags') : [];
       await api(`/api/v1/customers/${state.selectedCustomerId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           full_name: String(fd.get('full_name') || '').trim(),
           phone: normalizePhoneE164(fd.get('phone')),
           address: String(fd.get('address') || '').trim(),
+          birth_date: String(fd.get('birth_date') || '').trim(),
           skin_type_notes: String(fd.get('skin_type_notes') || '').trim(),
           hair_type: String(fd.get('hair_type') || '').trim(),
           skin_concern: String(fd.get('skin_concern') || '').trim(),
           preferred_staff_name: preferredStaff,
+          medical_flags: medFlags,
+          has_medical_flags: true,
+          medical_alert: String(fd.get('medical_alert') || '').trim(),
         }),
       });
       $('#edit-customer-modal').classList.add('hidden');
@@ -382,6 +402,9 @@ document.addEventListener('DOMContentLoaded', () => {
   initFinanceAndLifecycleEvents();
   initSessionsAndArchiveEvents();
   initSettingsAndComplianceEvents();
+  if (typeof initClinicalAndRetentionEvents === 'function') {
+    initClinicalAndRetentionEvents();
+  }
 
   function closeAllActionMenus(exceptMenu = null) {
     document.querySelectorAll('.action-menu.open').forEach((m) => {
@@ -492,6 +515,12 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const custSubBtn = e.target.closest('[data-customers-subtab]');
+    if (custSubBtn && typeof setCustomersSubTab === 'function') {
+      setCustomersSubTab(custSubBtn.dataset.customersSubtab || 'list');
+      return;
+    }
+
     const el = e.target.closest('[data-action]');
     if (!el) return;
     if (el.closest('summary')) e.preventDefault();
@@ -523,6 +552,45 @@ document.addEventListener('DOMContentLoaded', () => {
       openNextStaffModal(el.dataset.id);
     } else if (action === 'wa-session') {
       sendWhatsAppSessionReminder(el.dataset.id);
+    } else if (action === 'wa-dormant') {
+      if (typeof sendWhatsAppDormantReminder === 'function') sendWhatsAppDormantReminder(el.dataset.id);
+    } else if (action === 'wa-birthday') {
+      if (typeof sendWhatsAppBirthdayGreeting === 'function') sendWhatsAppBirthdayGreeting(el.dataset.id);
+    } else if (action === 'adjust-product-stock') {
+      const delta = parseInt(el.dataset.delta || '0', 10);
+      if (!delta) return;
+      try {
+        await api(`/api/v1/products/${el.dataset.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ stock_delta: delta }),
+        });
+        showToast(delta > 0 ? `Stok +${delta} artırıldı.` : `Stok ${delta} düşüldü.`);
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    } else if (action === 'set-product-stock') {
+      const prod = (state.products || []).find((p) => p.id === el.dataset.id);
+      if (!prod) return;
+      const qtyRaw = window.prompt(`"${prod.name}" için güncel stok adedini girin:`, String(prod.stock_qty ?? 0));
+      if (qtyRaw === null) return;
+      const qty = parseInt(qtyRaw.trim(), 10);
+      if (Number.isNaN(qty) || qty < 0) {
+        showToast('Geçerli bir stok adedi girin (0 veya büyük).', 'error');
+        return;
+      }
+      const thrRaw = window.prompt(`"${prod.name}" için kritik stok uyarı eşiğini girin (ör. 3):`, String(prod.low_stock_threshold ?? 3));
+      const thr = thrRaw === null ? (prod.low_stock_threshold ?? 3) : Math.max(0, parseInt(thrRaw.trim(), 10) || 0);
+      try {
+        await api(`/api/v1/products/${prod.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ stock_qty: qty, low_stock_threshold: thr, track_stock: true }),
+        });
+        showToast(`"${prod.name}" stoğu ${qty} adet olarak güncellendi.`);
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     } else if (action === 'wa-installment') {
       sendWhatsAppInstallmentReminder({
         phone: el.dataset.phone,

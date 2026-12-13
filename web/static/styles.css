@@ -1625,6 +1625,44 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
   font-size: 0.72rem;
 }
 
+/* Clinical Medical Alert Banner & Laser Dose Badges */
+.medical-alert-banner {
+  border: 1.5px solid rgba(220, 38, 38, 0.65);
+  border-left: 5px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  padding: 10px 14px;
+}
+.med-flag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(220, 38, 38, 0.16);
+  color: var(--danger-fg);
+  border: 1px solid rgba(220, 38, 38, 0.35);
+}
+[data-theme="dark"] .med-flag-pill {
+  background: rgba(248, 113, 113, 0.2);
+}
+.laser-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.badge.laser-dose-badge {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6d28d9;
+}
+[data-theme="dark"] .badge.laser-dose-badge {
+  background: rgba(167, 139, 250, 0.2);
+  color: #c4b5fd;
+}
+
 /* Compact Action Dropdown Menus (⋯) */
 .action-menu {
   position: relative;
