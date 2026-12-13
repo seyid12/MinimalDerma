@@ -1396,7 +1396,7 @@ function refreshProductSaleChrome() {
     const rm = row.querySelector('[data-prod-remove]');
     if (rm) rm.classList.toggle('hidden', rows.length <= 1);
   });
-  updateProductSalePreview();
+  syncProdSplitsFromModeOrPrice();
 }
 
 function addProductSaleRow() {
@@ -1412,47 +1412,47 @@ function addProductSaleRow() {
 }
 
 function updateProductSalePreview() {
-  const rows = Array.from(document.querySelectorAll('#product-sale-items [data-prod-row]'));
-  let total = 0;
-  let itemCount = 0;
-  for (const row of rows) {
-    const qty = Math.max(1, Number(row.querySelector('[data-prod-field="qty"]')?.value || 1));
-    const unit = Math.max(0, Number(row.querySelector('[data-prod-field="price"]')?.value || 0));
-    total += qty * unit;
-    itemCount += qty;
-  }
-  total = Math.round(total * 100) / 100;
+  const { total, itemCount } = getProductSaleTotalAmount();
   const mode = $('#prod-pay-mode')?.value || 'cash_full';
   const instFields = $('#prod-installment-fields');
   if (instFields) instFields.classList.toggle('hidden', mode !== 'installment');
-  const methodLbl = $('#prod-method-label');
-  if (methodLbl && methodLbl.firstChild) {
-    methodLbl.firstChild.textContent = mode === 'installment' ? 'Peşinat Yöntemi\n            ' : 'Ödeme Yöntemi\n            ';
-  }
+
+  const { splits, total: splitsTotal } = readProdSplits();
+  const splitText = splits.length > 1
+    ? ` (${splits.map((sp) => `${METHOD_LABELS[sp.method] || sp.method}: ${formatMoney(sp.amount)}`).join(' + ')})`
+    : (splits[0] ? ` (${METHOD_LABELS[splits[0].method] || splits[0].method})` : '');
 
   const prev = $('#prod-sale-preview');
   if (!prev) return;
   if (total <= 0) {
+    prev.className = 'settle-banner even small';
     prev.textContent = 'Ürün fiyatı girdiğinizde toplam tutar ve ödeme planı burada görünür.';
     return;
   }
   if (mode === 'cash_full') {
-    const m = METHOD_LABELS[$('#prod-method')?.value] || 'Nakit';
-    prev.textContent = `Toplam (${itemCount} adet): ${formatMoney(total)} • Peşin (${m}) olarak anında tahsil edilecek.`;
+    if (splitsTotal > 0 && Math.abs(splitsTotal - total) > 0.01) {
+      prev.className = 'settle-banner balance_due small';
+      prev.textContent = `Parçalı ödeme toplamı (${formatMoney(splitsTotal)}) ürün toplamına (${formatMoney(total)}) eşit olmalıdır.`;
+      return;
+    }
+    prev.className = 'settle-banner even small';
+    prev.textContent = `Toplam (${itemCount} adet): ${formatMoney(total)} • Peşin${splitText} olarak anında tahsil edilecek.`;
     return;
   }
-  const down = Math.max(0, Number($('#prod-down')?.value || 0));
+  const down = splitsTotal > 0 ? splitsTotal : Math.max(0, Math.round(Number($('#prod-down')?.value || 0) * 100) / 100);
   const instCount = Math.max(1, Number($('#prod-inst-count')?.value || 1));
   const rem = Math.max(0, Math.round((total - down) * 100) / 100);
   if (down > total + 0.001) {
+    prev.className = 'settle-banner balance_due small';
     prev.textContent = 'Peşinat toplam tutardan fazla olamaz.';
     return;
   }
+  prev.className = 'settle-banner even small';
   if (rem <= 0.001) {
-    prev.textContent = `Toplam: ${formatMoney(total)} • Tamamı peşinat olarak kapanır.`;
+    prev.textContent = `Toplam: ${formatMoney(total)} • Tamamı peşinat${splitText} olarak kapanır.`;
   } else {
     const each = Math.round((rem / instCount) * 100) / 100;
-    prev.textContent = `Toplam: ${formatMoney(total)} • Peşinat: ${formatMoney(down)} • Kalan ${formatMoney(rem)} (${instCount} × ~${formatMoney(each)})`;
+    prev.textContent = `Toplam: ${formatMoney(total)} • Peşinat: ${formatMoney(down)}${down > 0 ? splitText : ''} • Kalan ${formatMoney(rem)} (${instCount} × ~${formatMoney(each)})`;
   }
 }
 
@@ -1461,12 +1461,17 @@ function openProductSaleModal() {
   $('#product-sale-form').reset();
   $('#product-sale-items').innerHTML = '';
   $('#prod-pay-mode').value = 'cash_full';
-  $('#prod-method').value = 'cash';
+  state.prodDownTarget = 0;
   $('#prod-down').value = '0';
   $('#prod-inst-count').value = '1';
   $('#prod-first-due').value = todayISO(30);
   const fEl = $('#prod-receipt-file');
   if (fEl) fEl.value = '';
+  const pSplits = $('#prod-splits-list');
+  if (pSplits) {
+    pSplits.innerHTML = buildProdSplitRowHTML('cash', '');
+  }
   addProductSaleRow();
+  syncProdSplitsFromModeOrPrice();
   $('#product-sale-modal').classList.remove('hidden');
 }

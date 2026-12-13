@@ -81,6 +81,8 @@ document.addEventListener('DOMContentLoaded', () => {
         loadUpcomingSessionsPage();
       } else if (sec === 'installments') {
         loadInstallmentsPage();
+      } else if (sec === 'cash-register') {
+        loadCashRegisterData();
       } else if (sec === 'archive') {
         loadArchivePage();
       }
@@ -170,6 +172,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  $('#detail-wa-btn')?.addEventListener('click', () => {
+    if (state.selectedCustomer) {
+      sendWhatsAppCustomerGreeting(state.selectedCustomer);
+    }
+  });
   $('#open-sale-modal-btn').addEventListener('click', openSaleModal);
   $('#open-product-sale-btn')?.addEventListener('click', openProductSaleModal);
   $('#add-product-row-btn')?.addEventListener('click', () => {
@@ -183,12 +190,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (e.target.value === MANUAL_OPTION) {
         row.querySelector('[data-prod-field="manual"]')?.focus();
       }
-      updateProductSalePreview();
+      syncProdSplitsFromModeOrPrice();
     }
   });
   $('#product-sale-items')?.addEventListener('input', (e) => {
     if (e.target.matches('[data-prod-field="qty"], [data-prod-field="price"]')) {
-      updateProductSalePreview();
+      syncProdSplitsFromModeOrPrice();
     }
   });
   $('#product-sale-items')?.addEventListener('click', (e) => {
@@ -199,10 +206,28 @@ document.addEventListener('DOMContentLoaded', () => {
     rmBtn.closest('[data-prod-row]')?.remove();
     refreshProductSaleChrome();
   });
-  ['#prod-pay-mode', '#prod-method', '#prod-down', '#prod-inst-count'].forEach((sel) => {
-    $(sel)?.addEventListener('input', updateProductSalePreview);
-    $(sel)?.addEventListener('change', updateProductSalePreview);
+  $('#prod-pay-mode')?.addEventListener('change', syncProdSplitsFromModeOrPrice);
+  $('#prod-down')?.addEventListener('input', syncProdSplitsFromModeOrPrice);
+  $('#prod-inst-count')?.addEventListener('input', updateProductSalePreview);
+  $('#prod-splits-list')?.addEventListener('input', syncProdDownFromSplits);
+  $('#prod-splits-list')?.addEventListener('change', syncProdSplitRowsUI);
+  $('#prod-splits-list')?.addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-prod-remove-split]');
+    if (!rmBtn) return;
+    const rows = document.querySelectorAll('#prod-splits-list [data-prod-split-row]');
+    if (rows.length <= 1) return;
+    rmBtn.closest('[data-prod-split-row]')?.remove();
+    syncProdDownFromSplits();
   });
+  $('#prod-add-split-btn')?.addEventListener('click', () => {
+    const rowEl = addProdSplitRow();
+    const amtIn = rowEl?.querySelector('[data-prod-split-field="amount"]');
+    if (amtIn) {
+      amtIn.focus();
+      amtIn.select();
+    }
+  });
+  $('#prod-split-fill-rem-btn')?.addEventListener('click', fillProdSplitRemaining);
 
   $('#product-sale-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -245,21 +270,30 @@ document.addEventListener('DOMContentLoaded', () => {
       const description = `Ürün: ${descItems.join(' + ')}`;
 
       const mode = $('#prod-pay-mode').value || 'cash_full';
-      const method = $('#prod-method').value || 'cash';
+      const { splits: rawProdSplits, total: prodSplitsTotal } = readProdSplits();
+      const fallbackMethod = $('#prod-splits-list [data-prod-split-field="method"]')?.value || 'cash';
       const userNote = ($('#prod-note')?.value || '').trim();
       let downPayment = totalAmount;
       let installmentCount = 0;
       let firstDue = todayISO();
-      let splits = [{ method, amount: totalAmount }];
+      let splits = [];
 
-      if (mode === 'installment') {
-        downPayment = Math.max(0, Math.round(Number($('#prod-down')?.value || 0) * 100) / 100);
+      if (mode === 'cash_full') {
+        if (rawProdSplits.length > 0 && Math.abs(prodSplitsTotal - totalAmount) > 0.01) {
+          throw new Error(`Parçalı ödeme toplamı (${formatMoney(prodSplitsTotal)}) ürün toplamına (${formatMoney(totalAmount)}) eşit olmalıdır.`);
+        }
+        splits = rawProdSplits.length > 0 ? rawProdSplits : [{ method: fallbackMethod, amount: totalAmount }];
+      } else {
+        const downInput = Math.max(0, Math.round(Number($('#prod-down')?.value || 0) * 100) / 100);
+        downPayment = prodSplitsTotal > 0 ? prodSplitsTotal : downInput;
         if (downPayment > totalAmount + 0.001) {
           throw new Error('Peşinat toplam tutardan fazla olamaz.');
         }
         installmentCount = downPayment >= totalAmount - 0.001 ? 0 : Math.max(1, Number($('#prod-inst-count')?.value || 1));
         firstDue = $('#prod-first-due')?.value || todayISO(30);
-        splits = downPayment > 0 ? [{ method, amount: downPayment }] : [];
+        if (downPayment > 0) {
+          splits = rawProdSplits.length > 0 ? rawProdSplits : [{ method: fallbackMethod, amount: downPayment }];
+        }
       }
 
       let receipt = { name: '', data: '' };
@@ -291,7 +325,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (state.selectedCustomerId) {
         await renderCustomerDetail(state.selectedCustomerId);
       }
-      showToast(mode === 'cash_full' ? `Ürün satışı (${formatMoney(totalAmount)}) peşin kaydedildi.` : `Ürün satışı (${formatMoney(totalAmount)}) kaydedildi.`);
+      const splitMsg = splits.length > 1 ? ` (${splits.length} yöntemle parçalı)` : '';
+      showToast(mode === 'cash_full' ? `Ürün satışı (${formatMoney(totalAmount)})${splitMsg} peşin kaydedildi.` : `Ürün satışı (${formatMoney(totalAmount)})${splitMsg} kaydedildi.`);
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -1346,6 +1381,162 @@ document.addEventListener('DOMContentLoaded', () => {
     return ['', ''];
   }
 
+  // Cash Register Controls
+  document.querySelectorAll('[data-cash-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.cashPreset || 'today';
+      const [from, to] = computeQuickDateRange(preset);
+      state.cashPreset = preset;
+      state.cashFrom = from;
+      state.cashTo = to;
+      loadCashRegisterData();
+    });
+  });
+  $('#cash-date-from')?.addEventListener('change', (e) => {
+    state.cashFrom = e.target.value || todayISO();
+    if (state.cashTo && state.cashTo < state.cashFrom) state.cashTo = state.cashFrom;
+    state.cashPreset = '';
+    loadCashRegisterData();
+  });
+  $('#cash-date-to')?.addEventListener('change', (e) => {
+    state.cashTo = e.target.value || todayISO();
+    if (state.cashFrom && state.cashFrom > state.cashTo) state.cashFrom = state.cashTo;
+    state.cashPreset = '';
+    loadCashRegisterData();
+  });
+  $('#cash-tx-search')?.addEventListener('input', (e) => {
+    state.cashTxSearch = e.target.value || '';
+    renderCashRegisterTab();
+  });
+  $('#cash-tx-filter')?.addEventListener('change', (e) => {
+    state.cashTxFilter = e.target.value || 'all';
+    renderCashRegisterTab();
+  });
+  $('#cash-print-btn')?.addEventListener('click', printCashRegisterReport);
+
+  // Package Lifecycle Forms: Freeze, Transfer, Settle-Cancel
+  $('#freeze-reason-select')?.addEventListener('change', (e) => {
+    const isOther = e.target.value === '__other__';
+    const customEl = $('#freeze-reason-custom');
+    if (customEl) {
+      customEl.classList.toggle('hidden', !isOther);
+      customEl.required = isOther;
+      if (isOther) customEl.focus();
+    }
+  });
+  $('#freeze-package-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pkgId = $('#freeze-pkg-id').value;
+    const selVal = $('#freeze-reason-select').value;
+    const reason = selVal === '__other__' ? ($('#freeze-reason-custom').value || '').trim() : selVal;
+    if (!reason) {
+      showToast('Lütfen dondurma sebebini yazın.', 'error');
+      return;
+    }
+    try {
+      await api(`/api/v1/packages/${pkgId}/freeze`, {
+        method: 'POST',
+        body: JSON.stringify({
+          reason,
+          frozen_until: $('#freeze-until').value || '',
+          note: ($('#freeze-note').value || '').trim(),
+        }),
+      });
+      $('#freeze-package-modal').classList.add('hidden');
+      showToast('Paket donduruldu.');
+      await loadAllData();
+      if (state.selectedCustomerId) {
+        await renderCustomerDetail(state.selectedCustomerId);
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#transfer-cust-search')?.addEventListener('input', (e) => {
+    const pkgId = $('#transfer-pkg-id').value;
+    const pkg = (state.packages || []).find((p) => p.id === pkgId);
+    renderTransferCustomerOptions(e.target.value, pkg ? pkg.customer_id : '');
+  });
+  $('#transfer-package-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pkgId = $('#transfer-pkg-id').value;
+    const targetCustId = $('#transfer-target-customer').value || null;
+    const targetSvcId = $('#transfer-target-service').value || null;
+    if (!targetCustId && !targetSvcId) {
+      showToast('Hedef müşteri veya hedef hizmetten en az birini seçmelisiniz.', 'error');
+      return;
+    }
+    const sessionsCount = Number($('#transfer-sessions-count').value || 0);
+    const priceDiff = Math.max(0, Number($('#transfer-price-diff').value || 0));
+    const note = ($('#transfer-note').value || '').trim();
+    try {
+      await api(`/api/v1/packages/${pkgId}/transfer`, {
+        method: 'POST',
+        body: JSON.stringify({
+          target_customer_id: targetCustId || undefined,
+          target_service_id: targetSvcId || undefined,
+          sessions_to_transfer: sessionsCount,
+          price_difference: priceDiff,
+          note,
+        }),
+      });
+      $('#transfer-package-modal').classList.add('hidden');
+      showToast('Paket devri başarıyla tamamlandı.');
+      await loadAllData();
+      if (state.selectedCustomerId) {
+        await renderCustomerDetail(state.selectedCustomerId);
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#settle-unit-price')?.addEventListener('input', (e) => {
+    const pkgId = $('#settle-pkg-id').value;
+    if (!pkgId) return;
+    clearTimeout(settlePreviewTimer);
+    settlePreviewTimer = setTimeout(() => {
+      refreshSettleCancelPreview(pkgId, e.target.value).catch(() => {});
+    }, 200);
+  });
+  $('#settle-cancel-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pkgId = $('#settle-pkg-id').value;
+    if (!pkgId) return;
+    if (!window.confirm('Bu paketi iptal edip kalan seansları ve ödenmemiş taksitleri kapatmak istediğinize emin misiniz?')) return;
+    const unitPrice = Number($('#settle-unit-price').value || 0);
+    const preview = state.settlePreview;
+    const payload = {
+      override_unit_list_price: unitPrice,
+      note: ($('#settle-note').value || '').trim(),
+    };
+    if (preview && preview.settlement_type === 'refund') {
+      payload.issue_refund_now = Boolean($('#settle-issue-refund-now')?.checked);
+      payload.refund_method = $('#settle-refund-method')?.value || 'cash';
+    } else if (preview && preview.settlement_type === 'balance_due' && $('#settle-collect-balance-now')?.checked && Number(preview.balance_due_from_customer || 0) > 0) {
+      payload.balance_splits = [{
+        method: $('#settle-balance-method')?.value || 'cash',
+        amount: Number(preview.balance_due_from_customer),
+      }];
+    }
+    try {
+      await api(`/api/v1/packages/${pkgId}/settle-cancel`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      $('#settle-cancel-modal').classList.add('hidden');
+      showToast('Paket iptal edildi ve mahsuplaşma kaydedildi.');
+      await loadAllData();
+      if (state.selectedCustomerId) {
+        await syncCustomerContractsAndConsents(state.selectedCustomerId);
+        await renderCustomerDetail(state.selectedCustomerId);
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
   document.querySelectorAll('[data-upcoming-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const prevCompleted = state.upcomingSessionsFilter === 'completed';
@@ -1574,6 +1765,24 @@ document.addEventListener('DOMContentLoaded', () => {
       openUseSessionModal(el.dataset.id);
     } else if (action === 'open-next-staff') {
       openNextStaffModal(el.dataset.id);
+    } else if (action === 'wa-session') {
+      sendWhatsAppSessionReminder(el.dataset.id);
+    } else if (action === 'wa-installment') {
+      sendWhatsAppInstallmentReminder({
+        phone: el.dataset.phone,
+        customerName: el.dataset.name,
+        dueDate: el.dataset.due,
+        amount: Number(el.dataset.amount || 0),
+        isOverdue: el.dataset.overdue === '1',
+      });
+    } else if (action === 'open-freeze-package') {
+      openFreezePackageModal(el.dataset.id);
+    } else if (action === 'unfreeze-package') {
+      await unfreezePackageNow(el.dataset.id);
+    } else if (action === 'open-transfer-package') {
+      await openTransferPackageModal(el.dataset.id);
+    } else if (action === 'open-settle-cancel') {
+      await openSettleCancelModal(el.dataset.id);
     } else if (action === 'edit-package') {
       openEditPackageModal(el.dataset.id);
     } else if (action === 'edit-bundle') {

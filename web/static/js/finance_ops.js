@@ -1,0 +1,659 @@
+// MinimalDerma — Phase 1 Operations: Cash Register & Z-Report, One-Click WhatsApp Reminders,
+// Package Lifecycle (Freeze / Unfreeze / Transfer / Settle-Cancel) & Split Payment for Product Sales.
+
+/* ==================== 1. ONE-CLICK WHATSAPP REMINDERS (wa.me) ==================== */
+
+function toWhatsAppDigits(rawPhone) {
+  let digits = String(rawPhone || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0') && digits.length === 11) digits = '90' + digits.slice(1);
+  else if (digits.startsWith('5') && digits.length === 10) digits = '90' + digits;
+  return digits;
+}
+
+function getSalonDisplayName() {
+  return (state.salonProfile && (state.salonProfile.display_name || state.salonProfile.salon_name)) || 'MinimalDerma';
+}
+
+function openWhatsAppChat(rawPhone, message) {
+  const digits = toWhatsAppDigits(rawPhone);
+  if (!digits || digits.length < 10) {
+    showToast('Müşterinin geçerli bir telefon numarası kayıtlı değil.', 'error');
+    return;
+  }
+  const url = `https://wa.me/${digits}?text=${encodeURIComponent(message || '')}`;
+  window.open(url, '_blank', 'noopener');
+}
+
+function sendWhatsAppSessionReminder(pkgId) {
+  const list = (state.upcomingSessionsPage && state.upcomingSessionsPage.items) || [];
+  const it = list.find((x) => x.package_id === pkgId);
+  if (!it) {
+    showToast('Seans kaydı bulunamadı.', 'error');
+    return;
+  }
+  const salon = getSalonDisplayName();
+  const svcTitle = it.sub_type ? `${it.service_name} (${it.sub_type})` : (it.service_name || 'bakım');
+  let msg = '';
+  if (it.next_session_date) {
+    const dtStr = formatDateTR(it.next_session_date);
+    const timePart = it.next_session_time ? ` saat ${it.next_session_time}` : '';
+    const staffPart = it.effective_staff_name ? ` Uzmanınız: ${it.effective_staff_name}.` : '';
+    msg = `Merhaba Sayın ${it.customer_name}, ${salon} olarak ${dtStr}${timePart} tarihinde ${svcTitle} (${it.next_session_no}. Seans) randevunuzu hatırlatmak isteriz.${staffPart} Görüşmek üzere!`;
+  } else {
+    msg = `Merhaba Sayın ${it.customer_name}, ${salon} olarak ${svcTitle} paketinizde ${it.remaining_sessions} seans hakkınız bulunmaktadır. Bir sonraki seans randevunuzu planlamak için bize dönüş yapabilirsiniz.`;
+  }
+  openWhatsAppChat(it.customer_phone, msg);
+}
+
+function sendWhatsAppInstallmentReminder({ phone, customerName, dueDate, amount, isOverdue }) {
+  const salon = getSalonDisplayName();
+  const amtText = formatMoney(amount || 0);
+  const dueText = dueDate ? formatDateTR(dueDate) : 'güncel';
+  const msg = isOverdue
+    ? `Merhaba Sayın ${customerName}, ${salon} olarak ${dueText} vadeli ${amtText} tutarındaki taksit ödemenizi nazikçe hatırlatmak isteriz. Ödeme yaptıysanız bu mesajı dikkate almayınız. İyi günler dileriz.`
+    : `Merhaba Sayın ${customerName}, ${salon} olarak ${dueText} tarihli ${amtText} tutarındaki taksit ödemenizi hatırlatmak isteriz. İyi günler dileriz.`;
+  openWhatsAppChat(phone, msg);
+}
+
+function sendWhatsAppCustomerGreeting(customer) {
+  if (!customer) return;
+  const salon = getSalonDisplayName();
+  const msg = `Merhaba Sayın ${customer.full_name}, ${salon} ekibinden ulaşıyoruz. Size nasıl yardımcı olabiliriz?`;
+  openWhatsAppChat(customer.phone, msg);
+}
+
+/* ==================== 2. CASH REGISTER & SUMMARY REPORTS ==================== */
+
+function initCashRegisterDefaults() {
+  if (!state.cashFrom || !state.cashTo) {
+    const today = todayISO();
+    state.cashFrom = today;
+    state.cashTo = today;
+    state.cashPreset = 'today';
+  }
+  if (!state.cashTxFilter) state.cashTxFilter = 'all';
+  if (state.cashTxSearch === undefined) state.cashTxSearch = '';
+}
+
+async function loadCashRegisterData() {
+  if (!state.user) return;
+  initCashRegisterDefaults();
+  const params = new URLSearchParams({
+    from: state.cashFrom,
+    to: state.cashTo,
+  });
+  const [cashRes, summaryRes] = await Promise.all([
+    api(`/api/v1/finance/cash-register?${params.toString()}`).catch((err) => {
+      showToast(err.message || 'Kasa raporu yüklenemedi.', 'error');
+      return null;
+    }),
+    api(`/api/v1/reports/summary?${params.toString()}`).catch(() => null),
+  ]);
+  if (cashRes) state.cashReport = cashRes;
+  if (summaryRes) state.analyticsSummary = summaryRes;
+  renderCashRegisterTab();
+}
+
+function renderCashRegisterTab() {
+  initCashRegisterDefaults();
+  const fromEl = $('#cash-date-from');
+  const toEl = $('#cash-date-to');
+  if (fromEl && fromEl.value !== state.cashFrom) fromEl.value = state.cashFrom;
+  if (toEl && toEl.value !== state.cashTo) toEl.value = state.cashTo;
+
+  document.querySelectorAll('[data-cash-preset]').forEach((btn) => {
+    btn.classList.toggle('active-filter', btn.dataset.cashPreset === state.cashPreset);
+  });
+
+  const rep = state.cashReport;
+  const tbody = $('#cash-tx-body');
+  if (!rep) {
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:28px;">Kasa verisi yükleniyor...</td></tr>';
+    return;
+  }
+
+  const allTxs = Array.isArray(rep.recent_transactions) ? rep.recent_transactions : [];
+  const colCount = allTxs.filter((t) => t.tx_type !== 'refund').length;
+  const refCount = allTxs.filter((t) => t.tx_type === 'refund').length;
+
+  $('#cash-kpi-net').textContent = formatMoney(rep.net_cash_in || 0);
+  $('#cash-kpi-net-sub').textContent = `${colCount} tahsilat • ${refCount} iade`;
+  $('#cash-kpi-in').textContent = formatMoney(rep.total_collections || 0);
+  $('#cash-kpi-out').textContent = formatMoney(rep.total_refunds || 0);
+  $('#cash-kpi-open').textContent = formatMoney(rep.total_open_receivables || 0);
+  $('#cash-kpi-overdue-sub').textContent = Number(rep.total_overdue_amount || 0) > 0
+    ? `Geciken: ${formatMoney(rep.total_overdue_amount)}`
+    : 'Geciken alacak yok';
+
+  const methodsGrid = $('#cash-methods-grid');
+  if (methodsGrid) {
+    const byMethod = Array.isArray(rep.by_method) ? rep.by_method : [];
+    const totalCol = Math.max(0.01, Number(rep.total_collections || 0));
+    const visibleMethods = byMethod.filter((m) => m.method !== 'gift_card' || m.collections > 0 || m.refunds > 0);
+    methodsGrid.innerHTML = visibleMethods.map((m) => {
+      const label = METHOD_LABELS[m.method] || m.method;
+      const pct = Number(rep.total_collections || 0) > 0 ? Math.min(100, Math.round((Number(m.collections || 0) / totalCol) * 100)) : 0;
+      return `
+        <div class="cash-method-card">
+          <div class="cash-method-head">
+            <strong>${escapeHTML(label)}</strong>
+            <span class="badge neutral">%${pct}</span>
+          </div>
+          <div class="cash-method-net">${formatMoney(m.net || 0)}</div>
+          <div class="cash-bar-track"><div class="cash-bar-fill" style="width:${pct}%;"></div></div>
+          <div class="muted small" style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;">
+            <span>Tahsilat: ${formatMoney(m.collections || 0)}</span>
+            <span>İade: ${formatMoney(m.refunds || 0)}</span>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  // Filter transactions client-side by method/type + search
+  const f = state.cashTxFilter || 'all';
+  const q = String(state.cashTxSearch || '').trim().toLocaleLowerCase('tr-TR');
+  const filtered = allTxs.filter((tx) => {
+    if (f === 'refund' && tx.tx_type !== 'refund') return false;
+    if (['cash', 'credit_card', 'bank_transfer', 'gift_card'].includes(f)) {
+      if (tx.tx_type === 'refund') return false;
+      const hasM = (tx.splits || []).some((sp) => sp.method === f);
+      if (!hasM) return false;
+    }
+    if (q) {
+      const hay = `${tx.customer_name || ''} ${tx.note || ''}`.toLocaleLowerCase('tr-TR');
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const sumEl = $('#cash-tx-summary');
+  if (sumEl) {
+    const periodLabel = rep.from_date === rep.to_date
+      ? formatDateTR(rep.from_date)
+      : `${formatDateTR(rep.from_date)} – ${formatDateTR(rep.to_date)}`;
+    const filteredNet = filtered.reduce((acc, tx) => acc + (tx.tx_type === 'refund' ? -Number(tx.total_amount || 0) : Number(tx.total_amount || 0)), 0);
+    sumEl.textContent = `${periodLabel} • ${filtered.length} işlem listeleniyor (Net: ${formatMoney(filteredNet)})`;
+  }
+
+  if (!tbody) return;
+  tbody.innerHTML = filtered.length
+    ? filtered.map((tx) => {
+        const isRefund = tx.tx_type === 'refund';
+        const dt = new Date(tx.created_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
+        const rawSplits = Array.isArray(tx.splits) ? tx.splits : [];
+        const methodBadges = rawSplits.length > 1
+          ? rawSplits.map((sp) => `<span class="badge neutral">${escapeHTML(METHOD_LABELS[sp.method] || sp.method)} ${escapeHTML(formatMoney(sp.amount || 0))}</span>`).join(' ')
+          : `<span class="badge neutral">${escapeHTML(rawSplits[0] ? (METHOD_LABELS[rawSplits[0].method] || rawSplits[0].method) : 'Ödeme')}</span>`;
+        return `
+          <tr>
+            <td class="small muted" style="white-space:nowrap;">${escapeHTML(dt)}</td>
+            <td>
+              <a href="#" style="color:var(--text);font-weight:600;text-decoration:none;" data-action="open-customer" data-id="${escapeHTML(tx.customer_id)}">${escapeHTML(tx.customer_name || 'Müşteri')}</a>
+            </td>
+            <td class="small">${escapeHTML(tx.note || (isRefund ? 'İade' : 'Tahsilat'))}</td>
+            <td><div class="pill-row">${isRefund ? '<span class="badge cancelled">İade</span>' : ''}${methodBadges}</div></td>
+            <td style="text-align:right;white-space:nowrap;">
+              <strong style="color:${isRefund ? 'var(--danger)' : 'var(--success-fg)'};">${isRefund ? '-' : '+'}${formatMoney(tx.total_amount || 0)}</strong>
+            </td>
+            <td style="text-align:right;white-space:nowrap;">
+              <div class="pill-row" style="justify-content:flex-end;">
+                ${tx.has_receipt ? `<button type="button" class="btn xs primary" data-action="view-receipt" data-id="${escapeHTML(tx.id)}">Dekont</button>` : ''}
+                <button type="button" class="btn xs ghost" data-action="open-customer" data-id="${escapeHTML(tx.customer_id)}">Müşteri</button>
+              </div>
+            </td>
+          </tr>`;
+      }).join('')
+    : '<tr><td colspan="6" class="muted" style="text-align:center;padding:32px;">Seçilen tarih aralığında kasa hareketi bulunmuyor.</td></tr>';
+}
+
+function printCashRegisterReport() {
+  const rep = state.cashReport;
+  if (!rep) {
+    showToast('Yazdırılacak kasa raporu bulunamadı.', 'error');
+    return;
+  }
+  const salon = getSalonDisplayName();
+  const periodLabel = rep.from_date === rep.to_date
+    ? formatDateTR(rep.from_date)
+    : `${formatDateTR(rep.from_date)} – ${formatDateTR(rep.to_date)}`;
+  const nowStr = new Date().toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+  const byMethod = (rep.by_method || []).filter((m) => m.method !== 'gift_card' || m.collections > 0 || m.refunds > 0);
+  const txs = rep.recent_transactions || [];
+
+  const methodsRows = byMethod.map((m) => `
+    <tr>
+      <td><strong>${escapeHTML(METHOD_LABELS[m.method] || m.method)}</strong></td>
+      <td style="text-align:right;">${escapeHTML(formatMoney(m.collections || 0))}</td>
+      <td style="text-align:right;">${escapeHTML(formatMoney(m.refunds || 0))}</td>
+      <td style="text-align:right;"><strong>${escapeHTML(formatMoney(m.net || 0))}</strong></td>
+    </tr>`).join('');
+
+  const txRows = txs.length
+    ? txs.map((tx) => {
+        const isRefund = tx.tx_type === 'refund';
+        const dt = new Date(tx.created_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
+        const splitsTxt = (tx.splits || []).map((sp) => (tx.splits.length > 1 ? `${METHOD_LABELS[sp.method] || sp.method} (${formatMoney(sp.amount)})` : (METHOD_LABELS[sp.method] || sp.method))).join(' + ');
+        return `
+          <tr>
+            <td>${escapeHTML(dt)}</td>
+            <td>${escapeHTML(tx.customer_name || '')}</td>
+            <td>${escapeHTML(tx.note || (isRefund ? 'İade' : 'Tahsilat'))}</td>
+            <td>${escapeHTML(splitsTxt)}</td>
+            <td style="text-align:right;"><strong>${isRefund ? '-' : '+'}${escapeHTML(formatMoney(tx.total_amount || 0))}</strong></td>
+          </tr>`;
+      }).join('')
+    : '<tr><td colspan="5" style="text-align:center;color:#64748b;">Bu dönemde işlem yok.</td></tr>';
+
+  $('#print-modal-title').textContent = `Kasa Z-Raporu — ${periodLabel}`;
+  $('#print-modal-dialog').classList.remove('makbuz-mode');
+  $('#print-sheet').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:16px;">
+      <div>
+        <h2 style="margin:0;font-size:1.25rem;">${escapeHTML(salon)}</h2>
+        <div class="muted small">Kasa & Tahsilat Z-Raporu • Dönem: <strong>${escapeHTML(periodLabel)}</strong></div>
+      </div>
+      <div class="muted small" style="text-align:right;">
+        <div>Yazdırma: ${escapeHTML(nowStr)}</div>
+        <div>İşlem Sayısı: ${txs.length}</div>
+      </div>
+    </div>
+
+    <div class="report-kpi-row" style="margin-bottom:16px;">
+      <div class="report-kpi"><span class="muted small">Net Kasa Girişi</span><strong>${escapeHTML(formatMoney(rep.net_cash_in || 0))}</strong></div>
+      <div class="report-kpi"><span class="muted small">Toplam Tahsilat</span><strong>${escapeHTML(formatMoney(rep.total_collections || 0))}</strong></div>
+      <div class="report-kpi"><span class="muted small">Toplam İade</span><strong>${escapeHTML(formatMoney(rep.total_refunds || 0))}</strong></div>
+      <div class="report-kpi"><span class="muted small">Açık Alacak</span><strong>${escapeHTML(formatMoney(rep.total_open_receivables || 0))}</strong></div>
+    </div>
+
+    <h4 style="margin:0 0 8px;">Ödeme Yöntemi Dağılımı</h4>
+    <table class="data-table" style="margin-bottom:18px;">
+      <thead>
+        <tr>
+          <th>Yöntem</th>
+          <th style="text-align:right;">Tahsilat</th>
+          <th style="text-align:right;">İade</th>
+          <th style="text-align:right;">Net</th>
+        </tr>
+      </thead>
+      <tbody>${methodsRows}</tbody>
+    </table>
+
+    <h4 style="margin:0 0 8px;">İşlem Dökümü (${txs.length})</h4>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Tarih</th>
+          <th>Müşteri</th>
+          <th>Açıklama</th>
+          <th>Yöntem</th>
+          <th style="text-align:right;">Tutar</th>
+        </tr>
+      </thead>
+      <tbody>${txRows}</tbody>
+    </table>`;
+  $('#print-modal').classList.remove('hidden');
+}
+
+/* ==================== 3. PACKAGE LIFECYCLE: FREEZE / UNFREEZE / TRANSFER / SETTLE-CANCEL ==================== */
+
+function openFreezePackageModal(pkgId) {
+  const pkg = (state.packages || []).find((p) => p.id === pkgId);
+  if (!pkg) return;
+  const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
+  $('#freeze-pkg-id').value = pkg.id;
+  $('#freeze-pkg-info').textContent = `${formatPackageServiceName(pkg, svcMap)} — ${pkg.remaining_sessions} / ${pkg.total_sessions} seans kalan`;
+  $('#freeze-reason-select').value = 'Hamilelik';
+  $('#freeze-reason-custom').value = '';
+  $('#freeze-reason-custom').classList.add('hidden');
+  $('#freeze-until').value = '';
+  $('#freeze-note').value = '';
+  $('#freeze-package-modal').classList.remove('hidden');
+}
+
+async function unfreezePackageNow(pkgId) {
+  if (!window.confirm('Dondurulmuş bu paketi tekrar aktif hâle getirmek istediğinize emin misiniz?')) return;
+  try {
+    await api(`/api/v1/packages/${pkgId}/unfreeze`, { method: 'POST', body: '{}' });
+    showToast('Paket tekrar aktifleştirildi.');
+    await loadAllData();
+    if (state.selectedCustomerId) {
+      await renderCustomerDetail(state.selectedCustomerId);
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+let transferCustomersCache = [];
+
+function renderTransferCustomerOptions(searchQuery = '', excludeCustId = '') {
+  const sel = $('#transfer-target-customer');
+  if (!sel) return;
+  const prevVal = sel.value;
+  const q = String(searchQuery || '').trim().toLocaleLowerCase('tr-TR');
+  const filtered = transferCustomersCache.filter((c) => {
+    if (c.id === excludeCustId) return false;
+    if (!q) return true;
+    return `${c.full_name || ''} ${c.phone || ''}`.toLocaleLowerCase('tr-TR').includes(q);
+  });
+  sel.innerHTML = `<option value="">— Aynı Müşteri (Sadece Hizmet Değiştir) —</option>`
+    + filtered.map((c) => `<option value="${escapeHTML(c.id)}" ${prevVal === c.id ? 'selected' : ''}>${escapeHTML(c.full_name)} (${escapeHTML(c.phone || '')})</option>`).join('');
+}
+
+async function openTransferPackageModal(pkgId) {
+  const pkg = (state.packages || []).find((p) => p.id === pkgId);
+  if (!pkg) return;
+  const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
+  $('#transfer-pkg-id').value = pkg.id;
+  $('#transfer-pkg-info').textContent = `${formatPackageServiceName(pkg, svcMap)} — Kalan ${pkg.remaining_sessions} / ${pkg.total_sessions} seans`;
+  const sessEl = $('#transfer-sessions-count');
+  sessEl.value = String(pkg.remaining_sessions);
+  sessEl.max = String(pkg.remaining_sessions);
+  $('#transfer-price-diff').value = '0';
+  $('#transfer-note').value = '';
+  const searchEl = $('#transfer-cust-search');
+  if (searchEl) searchEl.value = '';
+
+  const svcSel = $('#transfer-target-service');
+  if (svcSel) {
+    svcSel.innerHTML = `<option value="">— Aynı Hizmet (${escapeHTML(svcMap[pkg.service_id] || 'Mevcut')}) —</option>`
+      + state.services
+          .filter((s) => s.id !== pkg.service_id)
+          .map((s) => `<option value="${escapeHTML(s.id)}">${escapeHTML(s.name)}</option>`)
+          .join('');
+  }
+
+  $('#transfer-package-modal').classList.remove('hidden');
+
+  try {
+    const res = await api('/api/v1/customers?filter=all&limit=200&offset=0&sort=name_asc');
+    transferCustomersCache = res.items || [];
+  } catch (_) {
+    transferCustomersCache = state.customers || [];
+  }
+  renderTransferCustomerOptions('', pkg.customer_id);
+}
+
+let settlePreviewTimer = null;
+
+function renderSettlePreviewUI(preview) {
+  const grid = $('#settle-metrics-grid');
+  const banner = $('#settle-outcome-banner');
+  const refWrap = $('#settle-refund-wrap');
+  const balWrap = $('#settle-balance-wrap');
+  if (!preview) return;
+
+  $('#settle-pkg-info').textContent = `${preview.customer_name} • ${preview.service_name} (${preview.used_sessions} / ${preview.total_sessions} seans kullanıldı)`;
+
+  if (grid) {
+    grid.innerHTML = `
+      <div class="settle-stat"><span class="muted small">Kullanılan / Kalan</span><strong>${preview.used_sessions} / ${preview.remaining_sessions} seans</strong></div>
+      <div class="settle-stat"><span class="muted small">Paket Ücreti</span><strong>${escapeHTML(formatMoney(preview.package_price || 0))}</strong></div>
+      <div class="settle-stat"><span class="muted small">Ödenen Net Tutar</span><strong>${escapeHTML(formatMoney(preview.total_paid_net || 0))}</strong></div>
+      <div class="settle-stat"><span class="muted small">Kullanılan Bedel</span><strong>${escapeHTML(formatMoney(preview.chargeable_amount || 0))}</strong></div>`;
+  }
+
+  refWrap?.classList.add('hidden');
+  balWrap?.classList.add('hidden');
+
+  if (preview.settlement_type === 'refund') {
+    banner.className = 'settle-banner refund';
+    banner.innerHTML = `<strong>Müşteriye İade Gerekli: ${escapeHTML(formatMoney(preview.refund_due_to_customer || 0))}</strong><div class="small" style="margin-top:2px;">Ödenen tutar kullanılan seansların bedelinden fazla. Kalan açık taksitler iptal edilecek.</div>`;
+    refWrap?.classList.remove('hidden');
+  } else if (preview.settlement_type === 'balance_due') {
+    banner.className = 'settle-banner balance_due';
+    banner.innerHTML = `<strong>Müşteriden Fark Tahsili Gerekli: ${escapeHTML(formatMoney(preview.balance_due_from_customer || 0))}</strong><div class="small" style="margin-top:2px;">Kullanılan seansların bedeli ödenen tutardan fazla. Kalan taksitler iptal edilip bu fark tek kalem olarak işlenir.</div>`;
+    balWrap?.classList.remove('hidden');
+  } else {
+    banner.className = 'settle-banner even';
+    banner.innerHTML = `<strong>Mahsup Eşit (0 ₺)</strong><div class="small" style="margin-top:2px;">Ek iade veya bakiye oluşmuyor; kalan seanslar ve ödenmemiş taksitler iptal edilerek paket kapatılır.</div>`;
+  }
+}
+
+async function refreshSettleCancelPreview(pkgId, overrideUnitPrice) {
+  let url = `/api/v1/packages/${pkgId}/settlement-preview`;
+  if (overrideUnitPrice !== undefined && overrideUnitPrice !== '' && !Number.isNaN(Number(overrideUnitPrice)) && Number(overrideUnitPrice) >= 0) {
+    url += `?unit_list_price=${encodeURIComponent(String(Number(overrideUnitPrice)))}`;
+  }
+  const preview = await api(url);
+  state.settlePreview = preview;
+  renderSettlePreviewUI(preview);
+  return preview;
+}
+
+async function openSettleCancelModal(pkgId) {
+  try {
+    $('#settle-pkg-id').value = pkgId;
+    $('#settle-note').value = '';
+    const refCb = $('#settle-issue-refund-now');
+    if (refCb) refCb.checked = true;
+    const balCb = $('#settle-collect-balance-now');
+    if (balCb) balCb.checked = false;
+    $('#settle-refund-method').value = 'cash';
+    $('#settle-balance-method').value = 'cash';
+    const preview = await refreshSettleCancelPreview(pkgId);
+    const upEl = $('#settle-unit-price');
+    if (upEl) upEl.value = Number(preview.unit_list_price || 0).toFixed(2);
+    $('#settle-cancel-modal').classList.remove('hidden');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+/* ==================== 4. SPLIT PAYMENT FOR PRODUCT SALE MODAL ==================== */
+
+function buildProdSplitRowHTML(method = 'cash', amount = '') {
+  const val = amount !== '' && amount !== null && amount !== undefined && Number(amount) > 0
+    ? Number(amount).toFixed(2)
+    : '';
+  return `
+    <div class="pay-split-row" data-prod-split-row>
+      <select data-prod-split-field="method" aria-label="Ürün Ödeme Yöntemi">
+        <option value="cash" ${method === 'cash' ? 'selected' : ''}>Nakit</option>
+        <option value="credit_card" ${method === 'credit_card' ? 'selected' : ''}>Kredi Kartı</option>
+        <option value="bank_transfer" ${method === 'bank_transfer' ? 'selected' : ''}>Havale / EFT</option>
+      </select>
+      <input data-prod-split-field="amount" type="number" min="0" step="0.01" placeholder="Tutar (₺)" value="${escapeHTML(val)}" aria-label="Ödeme Tutarı (₺)" />
+      <button type="button" class="btn xs danger-outline" data-prod-remove-split title="Bu satırı kaldır">×</button>
+    </div>`;
+}
+
+function getProductSaleTotalAmount() {
+  const rows = Array.from(document.querySelectorAll('#product-sale-items [data-prod-row]'));
+  let total = 0;
+  let itemCount = 0;
+  for (const row of rows) {
+    const qty = Math.max(1, Number(row.querySelector('[data-prod-field="qty"]')?.value || 1));
+    const unit = Math.max(0, Number(row.querySelector('[data-prod-field="price"]')?.value || 0));
+    total += qty * unit;
+    itemCount += qty;
+  }
+  return { total: Math.round(total * 100) / 100, itemCount };
+}
+
+function readProdSplits() {
+  const rows = Array.from(document.querySelectorAll('#prod-splits-list [data-prod-split-row]'));
+  const merged = new Map();
+  for (const row of rows) {
+    const method = row.querySelector('[data-prod-split-field="method"]')?.value || 'cash';
+    const amt = Math.round(Number(row.querySelector('[data-prod-split-field="amount"]')?.value || 0) * 100) / 100;
+    if (amt > 0) {
+      merged.set(method, Math.round(((merged.get(method) || 0) + amt) * 100) / 100);
+    }
+  }
+  const splits = Array.from(merged.entries()).map(([method, amount]) => ({ method, amount }));
+  const total = Math.round(splits.reduce((acc, s) => acc + s.amount, 0) * 100) / 100;
+  return { splits, total };
+}
+
+function getProdSplitTargetAmount() {
+  const mode = $('#prod-pay-mode')?.value || 'cash_full';
+  if (mode === 'cash_full') {
+    return getProductSaleTotalAmount().total;
+  }
+  return Math.max(0, Number(state.prodDownTarget || 0));
+}
+
+function syncProdSplitRowsUI() {
+  const mode = $('#prod-pay-mode')?.value || 'cash_full';
+  const wrap = $('#prod-splits-wrap');
+  const titleEl = $('#prod-splits-title');
+  if (titleEl) {
+    titleEl.textContent = mode === 'installment' ? 'Peşinat Ödeme Yöntemi' : 'Ödeme Yöntemi';
+  }
+
+  const rows = Array.from(document.querySelectorAll('#prod-splits-list [data-prod-split-row]'));
+  rows.forEach((row) => {
+    const rmBtn = row.querySelector('[data-prod-remove-split]');
+    if (rmBtn) rmBtn.classList.toggle('hidden', rows.length <= 1);
+  });
+  const addBtn = $('#prod-add-split-btn');
+  if (addBtn) addBtn.disabled = rows.length >= 6;
+
+  const { splits, total: splitsTotal } = readProdSplits();
+  const target = getProdSplitTargetAmount();
+  const gap = Math.round((target - splitsTotal) * 100) / 100;
+  const fillBtn = $('#prod-split-fill-rem-btn');
+  if (fillBtn) {
+    if (gap > 0.005) {
+      fillBtn.textContent = `Kalanı Tamamla (+${formatMoney(gap)})`;
+      fillBtn.classList.remove('hidden');
+    } else {
+      fillBtn.classList.add('hidden');
+    }
+  }
+
+  const editingSplit = Boolean(document.activeElement && document.activeElement.closest('#prod-splits-list'));
+  if (wrap) {
+    const hideWrap = mode === 'installment' && splitsTotal <= 0 && target <= 0 && rows.length <= 1 && !editingSplit;
+    wrap.classList.toggle('hidden', hideWrap);
+  }
+
+  const sumEl = $('#prod-splits-summary');
+  if (sumEl) {
+    if (splits.length > 1) {
+      const parts = splits.map((sp) => `${METHOD_LABELS[sp.method] || sp.method}: ${formatMoney(sp.amount)}`);
+      const label = mode === 'installment' ? 'Toplam Peşinat' : 'Toplam Ödeme';
+      sumEl.innerHTML = `<strong>${label}: ${escapeHTML(formatMoney(splitsTotal))}</strong><span class="muted small">${escapeHTML(parts.join(' + '))}</span>`;
+      sumEl.classList.remove('hidden');
+    } else {
+      sumEl.classList.add('hidden');
+      sumEl.innerHTML = '';
+    }
+  }
+
+  updateProductSalePreview();
+}
+
+function syncProdSplitsToAmount(targetAmt) {
+  const list = $('#prod-splits-list');
+  if (!list) return;
+  const target = Math.max(0, Math.round(Number(targetAmt || 0) * 100) / 100);
+  const rows = Array.from(list.querySelectorAll('[data-prod-split-row]'));
+  if (target <= 0) {
+    list.innerHTML = buildProdSplitRowHTML('cash', '');
+    syncProdSplitRowsUI();
+    return;
+  }
+  if (!rows.length) {
+    list.innerHTML = buildProdSplitRowHTML('cash', target);
+    syncProdSplitRowsUI();
+    return;
+  }
+  if (rows.length === 1) {
+    const inp = rows[0].querySelector('[data-prod-split-field="amount"]');
+    if (inp) inp.value = target.toFixed(2);
+    syncProdSplitRowsUI();
+    return;
+  }
+  const prevSum = rows.slice(0, -1).reduce(
+    (acc, r) => acc + Math.max(0, Number(r.querySelector('[data-prod-split-field="amount"]')?.value || 0)),
+    0,
+  );
+  const gap = Math.round((target - prevSum) * 100) / 100;
+  if (gap >= 0) {
+    const lastInp = rows[rows.length - 1].querySelector('[data-prod-split-field="amount"]');
+    if (lastInp) lastInp.value = gap > 0.005 ? gap.toFixed(2) : '';
+  } else {
+    let left = target;
+    rows.forEach((r) => {
+      const inp = r.querySelector('[data-prod-split-field="amount"]');
+      if (!inp) return;
+      const cur = Math.max(0, Math.round(Number(inp.value || 0) * 100) / 100);
+      const take = Math.min(cur, left);
+      inp.value = take > 0.005 ? take.toFixed(2) : '';
+      left = Math.round((left - take) * 100) / 100;
+    });
+  }
+  syncProdSplitRowsUI();
+}
+
+function syncProdSplitsFromModeOrPrice() {
+  const mode = $('#prod-pay-mode')?.value || 'cash_full';
+  if (mode === 'cash_full') {
+    const { total } = getProductSaleTotalAmount();
+    syncProdSplitsToAmount(total);
+  } else {
+    const down = Math.max(0, Math.round(Number($('#prod-down')?.value || 0) * 100) / 100);
+    state.prodDownTarget = down;
+    syncProdSplitsToAmount(down);
+  }
+}
+
+function syncProdDownFromSplits() {
+  const mode = $('#prod-pay-mode')?.value || 'cash_full';
+  const { total } = readProdSplits();
+  if (mode === 'installment') {
+    const downEl = $('#prod-down');
+    if (downEl) downEl.value = total > 0 ? String(total) : '0';
+    if (total >= Number(state.prodDownTarget || 0)) {
+      state.prodDownTarget = total;
+    }
+  }
+  syncProdSplitRowsUI();
+}
+
+function addProdSplitRow(method, amount) {
+  const list = $('#prod-splits-list');
+  if (!list) return null;
+  const existingRows = Array.from(list.querySelectorAll('[data-prod-split-row]'));
+  let nextMethod = method;
+  if (!nextMethod) {
+    const used = new Set(existingRows.map((r) => r.querySelector('[data-prod-split-field="method"]')?.value));
+    nextMethod = PAY_SPLIT_METHODS.find((m) => !used.has(m)) || 'cash';
+  }
+  let nextAmount = amount;
+  if (nextAmount === undefined) {
+    const target = getProdSplitTargetAmount();
+    const gap = Math.round((target - readProdSplits().total) * 100) / 100;
+    nextAmount = gap > 0.005 ? gap : '';
+  }
+  const wrap = document.createElement('div');
+  wrap.innerHTML = buildProdSplitRowHTML(nextMethod, nextAmount);
+  const rowEl = wrap.firstElementChild;
+  list.appendChild(rowEl);
+  if (Number(nextAmount || 0) > 0 && ($('#prod-pay-mode')?.value || 'cash_full') === 'installment') {
+    const downEl = $('#prod-down');
+    const newTotal = readProdSplits().total;
+    if (downEl) downEl.value = newTotal > 0 ? String(newTotal) : '0';
+  }
+  syncProdSplitRowsUI();
+  return rowEl;
+}
+
+function fillProdSplitRemaining() {
+  const target = getProdSplitTargetAmount();
+  const gap = Math.round((target - readProdSplits().total) * 100) / 100;
+  if (gap <= 0.005) return;
+  const rows = Array.from(document.querySelectorAll('#prod-splits-list [data-prod-split-row]'));
+  const emptyRow = rows.find((r) => Number(r.querySelector('[data-prod-split-field="amount"]')?.value || 0) <= 0);
+  if (emptyRow) {
+    const inp = emptyRow.querySelector('[data-prod-split-field="amount"]');
+    if (inp) inp.value = gap.toFixed(2);
+    syncProdDownFromSplits();
+    return;
+  }
+  addProdSplitRow(undefined, gap);
+}

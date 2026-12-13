@@ -89,6 +89,7 @@
             Taksitler
             <span id="nav-overdue-count" class="nav-count hidden">0</span>
           </button>
+          <button type="button" class="nav-pill" data-section="cash-register">Kasa & Rapor</button>
           <button type="button" class="nav-pill" data-section="archive">
             Arşiv
             <span id="nav-archive-count" class="nav-count neutral hidden">0</span>
@@ -182,6 +183,7 @@
             <div id="detail-cust-meta" class="muted small" style="margin-top:4px;">—</div>
           </div>
           <div class="pill-row">
+            <button id="detail-wa-btn" class="btn wa-btn" type="button" title="Müşteriye WhatsApp mesajı gönder">WhatsApp</button>
             <button id="detail-edit-btn" class="btn ghost" type="button">Bilgileri Düzenle</button>
             <button id="detail-print-btn" class="btn ghost" type="button">Rapor Yazdır</button>
             <button id="detail-delete-btn" class="btn danger-outline" type="button">Müşteriyi Sil</button>
@@ -460,6 +462,90 @@
             </table>
           </div>
           <div id="archive-customers-pager" class="pager-bar hidden"></div>
+        </div>
+      </section>
+
+      <!-- 2B. CASH REGISTER & SUMMARY REPORTS -->
+      <section id="sec-cash-register" class="panel hidden">
+        <div class="toolbar">
+          <div class="pill-row" style="flex-wrap:wrap;gap:6px;">
+            <button type="button" class="btn ghost active-filter" data-cash-preset="today">Bugün</button>
+            <button type="button" class="btn ghost" data-cash-preset="yesterday">Dün</button>
+            <button type="button" class="btn ghost" data-cash-preset="week">Bu Hafta</button>
+            <button type="button" class="btn ghost" data-cash-preset="month">Bu Ay</button>
+            <div class="pill-row" style="gap:4px;">
+              <input id="cash-date-from" class="toolbar-date" type="date" title="Başlangıç tarihi" />
+              <span class="muted small">–</span>
+              <input id="cash-date-to" class="toolbar-date" type="date" title="Bitiş tarihi" />
+            </div>
+          </div>
+          <div class="pill-row">
+            <button type="button" id="cash-print-btn" class="btn primary">Z-Raporu Yazdır (A4)</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid kpi-grid-4">
+          <div class="kpi-card">
+            <span class="muted small">Net Kasa Girişi</span>
+            <strong id="cash-kpi-net">0 ₺</strong>
+            <span id="cash-kpi-net-sub" class="muted small">0 tahsilat • 0 iade</span>
+          </div>
+          <div class="kpi-card">
+            <span class="muted small">Toplam Tahsilat</span>
+            <strong id="cash-kpi-in" style="color:var(--success-fg);">0 ₺</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="muted small">Toplam İade</span>
+            <strong id="cash-kpi-out" style="color:var(--danger);">0 ₺</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="muted small">Toplam Açık Alacak</span>
+            <strong id="cash-kpi-open">0 ₺</strong>
+            <span id="cash-kpi-overdue-sub" class="muted small">Geciken alacak yok</span>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:18px;">
+          <div class="card-header">
+            <h3>Ödeme Yöntemi Dağılımı</h3>
+          </div>
+          <div id="cash-methods-grid" class="cash-method-grid"></div>
+        </div>
+
+        <div class="card" style="padding:0;">
+          <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
+            <div>
+              <h3 style="margin:0;">Kasa Hareketleri</h3>
+              <div id="cash-tx-summary" class="muted small" style="margin-top:2px;">—</div>
+            </div>
+            <div class="pill-row" style="flex-wrap:wrap;gap:8px;">
+              <input id="cash-tx-search" class="search-input" style="max-width:240px;" type="search" placeholder="Müşteri veya açıklama ara..." />
+              <select id="cash-tx-filter" class="toolbar-select" title="Yönteme göre süz">
+                <option value="all">Tüm İşlemler</option>
+                <option value="cash">Sadece Nakit</option>
+                <option value="credit_card">Sadece Kredi Kartı</option>
+                <option value="bank_transfer">Sadece Havale / EFT</option>
+                <option value="refund">Sadece İadeler</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tarih</th>
+                  <th>Müşteri</th>
+                  <th>Açıklama / Not</th>
+                  <th>Ödeme Yöntemi</th>
+                  <th style="text-align:right;">Tutar</th>
+                  <th style="width:140px;"></th>
+                </tr>
+              </thead>
+              <tbody id="cash-tx-body">
+                <tr><td colspan="6" class="muted">Yükleniyor...</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -1069,21 +1155,12 @@
           <button type="button" id="add-product-row-btn" class="btn xs ghost">+ Başka Ürün Ekle</button>
         </div>
 
-        <div class="grid-2">
-          <label>Ödeme Şekli
-            <select id="prod-pay-mode">
-              <option value="cash_full">Peşin (Tamamı Şimdi Ödendi)</option>
-              <option value="installment">Taksitli / Açık Hesap (Veresiye)</option>
-            </select>
-          </label>
-          <label id="prod-method-label">Ödeme Yöntemi
-            <select id="prod-method">
-              <option value="cash">Nakit</option>
-              <option value="credit_card">Kredi Kartı</option>
-              <option value="bank_transfer">Havale / EFT</option>
-            </select>
-          </label>
-        </div>
+        <label>Ödeme Şekli
+          <select id="prod-pay-mode">
+            <option value="cash_full">Peşin (Tamamı Şimdi Ödendi)</option>
+            <option value="installment">Taksitli / Açık Hesap (Veresiye)</option>
+          </select>
+        </label>
 
         <div id="prod-installment-fields" class="hidden form-stack">
           <div class="grid-3">
@@ -1097,6 +1174,18 @@
               <input id="prod-first-due" type="date" />
             </label>
           </div>
+        </div>
+
+        <div id="prod-splits-wrap" class="form-stack">
+          <div class="sale-items-head" style="margin-bottom:2px;">
+            <span id="prod-splits-title" class="small muted" style="font-weight:600;">Ödeme Yöntemi</span>
+            <div class="pill-row">
+              <button type="button" id="prod-split-fill-rem-btn" class="btn xs ghost hidden">Kalanı Tamamla</button>
+              <button type="button" id="prod-add-split-btn" class="btn xs accent">+ Parçalı Ödeme Ekle</button>
+            </div>
+          </div>
+          <div id="prod-splits-list" class="stack-list"></div>
+          <div id="prod-splits-summary" class="pay-splits-summary hidden"></div>
         </div>
 
         <div class="grid-2">
@@ -1114,12 +1203,133 @@
     </div>
   </div>
 
+  <!-- MODAL 14: FREEZE PACKAGE -->
+  <div id="freeze-package-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Paketi Dondur</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="freeze-package-modal">Kapat</button>
+      </div>
+      <p id="freeze-pkg-info" class="muted small" style="margin-top:0;"></p>
+      <form id="freeze-package-form" class="form-stack">
+        <input type="hidden" id="freeze-pkg-id" />
+        <label>Dondurma Sebebi
+          <select id="freeze-reason-select" required>
+            <option value="Hamilelik">Hamilelik</option>
+            <option value="Yaz / Bronzlaşma">Yaz / Bronzlaşma</option>
+            <option value="Sağlık / İlaç Kullanımı">Sağlık / İlaç Kullanımı</option>
+            <option value="Tatil / Seyahat">Tatil / Seyahat</option>
+            <option value="__other__">Diğer (Elle yaz...)</option>
+          </select>
+        </label>
+        <input id="freeze-reason-custom" class="hidden" placeholder="Dondurma sebebini yazın..." />
+        <label>Tahmini Bitiş Tarihi (Opsiyonel)
+          <input id="freeze-until" type="date" />
+        </label>
+        <label>Not (Opsiyonel)
+          <input id="freeze-note" placeholder="Örn: Doğum sonrası tekrar başlayacak" />
+        </label>
+        <div class="muted small">Paket dondurulduğunda seanslar beklemeye alınır; tekrar aktifleştirildiğinde kalan hakları korunur.</div>
+        <button class="btn primary full" type="submit">Paketi Dondur</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 15: TRANSFER PACKAGE -->
+  <div id="transfer-package-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Paketi Devret</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="transfer-package-modal">Kapat</button>
+      </div>
+      <p id="transfer-pkg-info" class="muted small" style="margin-top:0;"></p>
+      <form id="transfer-package-form" class="form-stack">
+        <input type="hidden" id="transfer-pkg-id" />
+        <label>Müşteri Ara (Başka müşteriye devredecekseniz)
+          <input id="transfer-cust-search" type="search" placeholder="Hedef müşteri adı veya telefon..." />
+        </label>
+        <label>Hedef Müşteri
+          <select id="transfer-target-customer"></select>
+        </label>
+        <label>Hedef Hizmet (Farklı hizmete çevirmek isterseniz)
+          <select id="transfer-target-service"></select>
+        </label>
+        <div class="grid-2">
+          <label>Devredilecek Seans Sayısı
+            <input id="transfer-sessions-count" type="number" min="1" required />
+          </label>
+          <label>Fiyat Farkı (₺ — Opsiyonel)
+            <input id="transfer-price-diff" type="number" min="0" step="0.01" value="0" />
+          </label>
+        </div>
+        <label>Devir Notu (Opsiyonel)
+          <input id="transfer-note" placeholder="Örn: Kardeşine kalan seanslarını devretti" />
+        </label>
+        <div class="muted small">Hedef müşteri veya hedef hizmetten en az birini değiştirmelisiniz. Fiyat farkı girilirse hedef müşterinin carisine eklenir.</div>
+        <button class="btn primary full" type="submit">Devri Onayla</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 16: PACKAGE SETTLE & CANCEL -->
+  <div id="settle-cancel-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog wide" style="max-width:560px;">
+      <div class="modal-toolbar">
+        <h3 style="margin:0;">Paket İptal & Mahsuplaşma</h3>
+        <button type="button" class="btn xs ghost" data-close-modal="settle-cancel-modal">Kapat</button>
+      </div>
+      <p id="settle-pkg-info" class="muted small" style="margin-top:0;"></p>
+      <form id="settle-cancel-form" class="form-stack">
+        <input type="hidden" id="settle-pkg-id" />
+        <label>Tek Seans Liste Fiyatı (₺ — Kullanılan seanslar bu fiyattan hesaplanır)
+          <input id="settle-unit-price" type="number" min="0" step="0.01" required />
+        </label>
+        <div id="settle-metrics-grid" class="settle-summary-grid"></div>
+        <div id="settle-outcome-banner" class="settle-banner even small"></div>
+
+        <div id="settle-refund-wrap" class="hidden form-stack">
+          <label class="inline-check">
+            <input type="checkbox" id="settle-issue-refund-now" checked />
+            İadeyi şimdi kasa çıkışı (iade kaydı) olarak işle
+          </label>
+          <label>İade Yöntemi
+            <select id="settle-refund-method">
+              <option value="cash">Nakit</option>
+              <option value="credit_card">Kredi Kartı</option>
+              <option value="bank_transfer">Havale / EFT</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="settle-balance-wrap" class="hidden form-stack">
+          <label class="inline-check">
+            <input type="checkbox" id="settle-collect-balance-now" />
+            Fark tutarını şimdi tahsil et (işaretlenmezse açık bakiye olarak kalır)
+          </label>
+          <label>Tahsilat Yöntemi
+            <select id="settle-balance-method">
+              <option value="cash">Nakit</option>
+              <option value="credit_card">Kredi Kartı</option>
+              <option value="bank_transfer">Havale / EFT</option>
+            </select>
+          </label>
+        </div>
+
+        <label>İptal / Mahsup Notu (Opsiyonel)
+          <input id="settle-note" placeholder="Örn: Müşteri taşınma sebebiyle paketi iptal etti" />
+        </label>
+        <button class="btn danger-outline full" type="submit" style="font-weight:600;">Paketi İptal Et ve Mahsubu Kesinleştir</button>
+      </form>
+    </div>
+  </div>
+
   <script src="/forms.js"></script>
   <script src="/js/core.js"></script>
   <script src="/js/views.js"></script>
   <script src="/js/packages.js"></script>
   <script src="/js/receipts.js"></script>
   <script src="/js/contracts.js"></script>
+  <script src="/js/finance_ops.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

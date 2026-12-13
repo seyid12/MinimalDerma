@@ -41,6 +41,16 @@ const state = {
   completedSessionsPage: { items: [], total: 0, offset: 0 },
   installmentFilter: 'overdue', // overdue | open | paid
   installmentsPage: { items: [], total: 0, total_amount: 0, counts: { overdue: 0, open: 0, paid: 0 }, offset: 0 },
+  cashFrom: '',
+  cashTo: '',
+  cashPreset: 'today',
+  cashTxFilter: 'all',
+  cashTxSearch: '',
+  cashReport: null,
+  analyticsSummary: null,
+  settlePreview: null,
+  prodDownTarget: 0,
+  saleDownTarget: 0,
   archiveTab: 'packages', // packages | customers
   archiveSearch: '',
   archivePackagesPage: { items: [], total: 0, offset: 0 },
@@ -261,7 +271,7 @@ function renderShell() {
 }
 
 function activateSection(sec) {
-  const allowed = ['customers', 'customer-detail', 'upcoming-sessions', 'installments', 'archive', 'services'];
+  const allowed = ['customers', 'customer-detail', 'upcoming-sessions', 'installments', 'cash-register', 'archive', 'services'];
   const target = allowed.includes(sec) ? sec : 'customers';
   state.section = target;
 
@@ -647,6 +657,7 @@ async function loadAllData() {
     const tasks = [loadCustomersPage()];
     if (state.section === 'upcoming-sessions') tasks.push(loadUpcomingSessionsPage());
     if (state.section === 'installments') tasks.push(loadInstallmentsPage());
+    if (state.section === 'cash-register' && typeof loadCashRegisterData === 'function') tasks.push(loadCashRegisterData());
     if (state.section === 'archive') tasks.push(loadArchivePage());
     await Promise.all(tasks);
 

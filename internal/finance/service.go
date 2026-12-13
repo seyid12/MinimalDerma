@@ -522,6 +522,8 @@ func (s *Service) PreviewPackageSettlement(ctx context.Context, tenantID, packag
 
 		if overrideUnitPrice != nil && *overrideUnitPrice >= 0 {
 			unitListPrice = *overrideUnitPrice
+		} else if unitListPrice <= 0 && totalSess > 0 && pkgPrice > 0 {
+			unitListPrice = Round2(pkgPrice / float64(totalSess))
 		}
 
 		var (
@@ -608,6 +610,8 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 		}
 		if in.OverrideUnitListPrice != nil && *in.OverrideUnitListPrice >= 0 {
 			unitListPrice = *in.OverrideUnitListPrice
+		} else if unitListPrice <= 0 && totalSess > 0 && pkgPrice > 0 {
+			unitListPrice = Round2(pkgPrice / float64(totalSess))
 		}
 
 		var (
@@ -1309,7 +1313,7 @@ func (s *Service) GetCashRegisterReport(ctx context.Context, tenantID uuid.UUID,
 		report.TotalOpenReceivables = Round2(report.TotalOpenReceivables)
 		report.TotalOverdueAmount = Round2(report.TotalOverdueAmount)
 
-		txs, err := loadTransactionsTx(ctx, tx, tenantID, nil, &startUTC, &endUTC, 50)
+		txs, err := loadTransactionsTx(ctx, tx, tenantID, nil, &startUTC, &endUTC, 200)
 		if err != nil {
 			return err
 		}

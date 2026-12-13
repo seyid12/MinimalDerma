@@ -407,6 +407,7 @@ function renderGroupedInstallmentsHTML(instList, recById, allCustPkgs, svcMap) {
             <strong>${formatMoney(inst.status === 'paid' ? inst.amount : inst.remaining)}</strong>
             ${badge}
             ${canPay ? `<button type="button" class="btn xs primary" data-action="open-pay" data-rec-id="${escapeHTML(inst.receivable_id)}" data-amount="${inst.remaining}" data-rec-rem="${inst.receivable_remaining}" data-label="${escapeHTML(inst.description)} (#${inst.installment_no})">Ödeme Al</button>` : ''}
+            ${canPay && state.selectedCustomer && state.selectedCustomer.phone ? `<button type="button" class="btn xs wa-btn" data-action="wa-installment" data-phone="${escapeHTML(state.selectedCustomer.phone)}" data-name="${escapeHTML(state.selectedCustomer.full_name || '')}" data-due="${escapeHTML(inst.due_date || '')}" data-amount="${inst.remaining}" data-overdue="${inst.is_overdue ? '1' : '0'}" title="WhatsApp ile taksit hatırlat">WhatsApp</button>` : ''}
             ${canPay && inst.installment_id ? `<button type="button" class="btn xs ghost" data-action="edit-installment" data-inst-id="${escapeHTML(inst.installment_id)}" data-due="${escapeHTML(inst.due_date || '')}" data-amount="${inst.amount}" data-label="${escapeHTML(inst.description)} (#${inst.installment_no})">Düzenle</button>` : ''}
             <button type="button" class="btn xs danger-outline" data-action="delete-installment" data-inst-id="${escapeHTML(inst.installment_id || '')}" data-rec-id="${escapeHTML(inst.receivable_id)}">Sil</button>
           </div>
@@ -661,15 +662,23 @@ async function renderCustomerDetail(customerId) {
     const pct = p.total_sessions > 0 ? Math.min(100, Math.round((used / p.total_sessions) * 100)) : 0;
     const zonesTxt = p.zone_names && p.zone_names.length ? p.zone_names.join(', ') : '';
     const canUse = p.status === 'active' && Number(p.remaining_sessions || 0) > 0;
+    const isFrozen = p.status === 'frozen';
+    const canTransfer = (p.status === 'active' || isFrozen) && Number(p.remaining_sessions || 0) > 0;
+    const canSettle = (p.status === 'active' || isFrozen) && !p.bundle_id;
     const priceTxt = Number(p.package_price || 0) > 0 ? ` • ${formatMoney(p.package_price)}` : '';
     const recHasDebt = linkedRec && Number(linkedRec.remaining_balance || 0) > 0.001;
-    const doneBadge = p.remaining_sessions === 0
-      ? (recHasDebt ? '<span class="badge pending">Ödeme Bekliyor</span>' : '<span class="badge confirmed">Seans Tamamlandı</span>')
-      : `<span class="badge pending">${escapeHTML(p.status)}</span>`;
+    const frozenInfoParts = [];
+    if (p.freeze_reason) frozenInfoParts.push(p.freeze_reason);
+    if (p.frozen_until) frozenInfoParts.push(`Bitiş: ${formatDateTR(p.frozen_until)}`);
+    const doneBadge = isFrozen
+      ? `<span class="badge frozen">Donduruldu</span>`
+      : (p.remaining_sessions === 0
+        ? (recHasDebt ? '<span class="badge pending">Ödeme Bekliyor</span>' : '<span class="badge confirmed">Seans Tamamlandı</span>')
+        : `<span class="badge pending">${escapeHTML(p.status)}</span>`);
     const nextPlanParts = [];
     if (p.next_session_date) nextPlanParts.push(formatDateTR(p.next_session_date) + (p.next_session_time ? ' ' + p.next_session_time : ''));
     if (p.next_session_staff_name) nextPlanParts.push(p.next_session_staff_name);
-    const nextPlanBadge = nextPlanParts.length && Number(p.remaining_sessions || 0) > 0
+    const nextPlanBadge = !isFrozen && nextPlanParts.length && Number(p.remaining_sessions || 0) > 0
       ? `<span class="badge pending" style="margin-left:6px;">Sonraki Seans: ${escapeHTML(nextPlanParts.join(' • '))}</span>`
       : '';
     return `
@@ -678,18 +687,25 @@ async function renderCustomerDetail(customerId) {
           <input type="checkbox" class="bulk-cb" data-bulk-item="detail-packages" value="${escapeHTML(p.id)}" />
           <div>
             <strong>${escapeHTML(formatPackageServiceName(p, svcMap))}</strong>
+            ${isFrozen ? `<span class="badge frozen" style="margin-left:6px;">Donduruldu</span>` : ''}
             ${p.assigned_staff_name ? `<span class="badge neutral" style="margin-left:6px;">Personel: ${escapeHTML(p.assigned_staff_name)}</span>` : ''}
             ${nextPlanBadge}
+            ${isFrozen && frozenInfoParts.length ? `<div class="muted small">Dondurma: ${escapeHTML(frozenInfoParts.join(' • '))}</div>` : ''}
             ${zonesTxt ? `<div class="muted small">${escapeHTML(zonesTxt)}</div>` : ''}
-            ${p.next_session_note && Number(p.remaining_sessions || 0) > 0 ? `<div class="muted small">Seans Notu: ${escapeHTML(p.next_session_note)}</div>` : ''}
+            ${!isFrozen && p.next_session_note && Number(p.remaining_sessions || 0) > 0 ? `<div class="muted small">Seans Notu: ${escapeHTML(p.next_session_note)}</div>` : ''}
             <div class="muted small" style="margin-top:2px;">${used} / ${p.total_sessions} seans yapıldı • <strong>${p.remaining_sessions} kalan</strong>${escapeHTML(priceTxt)}</div>
           </div>
         </div>
         <div class="pill-row">
           ${canUse
             ? `<button type="button" class="btn xs accent" data-action="open-use-session" data-id="${escapeHTML(p.id)}">+ Seans İşle</button>
-               <button type="button" class="btn xs ghost" data-action="open-next-staff" data-id="${escapeHTML(p.id)}" title="Bir sonraki seansın tarih, saat ve uzmanını planla">Planla / Uzman</button>`
-            : doneBadge}
+               <button type="button" class="btn xs ghost" data-action="open-next-staff" data-id="${escapeHTML(p.id)}" title="Bir sonraki seansın tarih, saat ve uzmanını planla">Planla / Uzman</button>
+               <button type="button" class="btn xs ghost" data-action="open-freeze-package" data-id="${escapeHTML(p.id)}" title="Hamilelik, yaz veya sağlık sebebiyle dondur">Dondur</button>`
+            : (isFrozen
+              ? `<button type="button" class="btn xs primary" data-action="unfreeze-package" data-id="${escapeHTML(p.id)}">Aktifleştir</button>`
+              : doneBadge)}
+          ${canTransfer ? `<button type="button" class="btn xs ghost" data-action="open-transfer-package" data-id="${escapeHTML(p.id)}" title="Kalan seansları başka müşteriye veya hizmete devret">Devret</button>` : ''}
+          ${canSettle ? `<button type="button" class="btn xs ghost" data-action="open-settle-cancel" data-id="${escapeHTML(p.id)}" title="Kullanılan seanslara göre iptal ve iade/mahsup hesapla">İptal / Mahsup</button>` : ''}
           <button type="button" class="btn xs ghost" data-action="edit-package" data-id="${escapeHTML(p.id)}">Düzenle</button>
           <button type="button" class="btn xs danger-outline" data-action="delete-package" data-id="${escapeHTML(p.id)}">Sil</button>
         </div>
@@ -1256,6 +1272,7 @@ function renderUpcomingSessionsTab() {
               <div class="pill-row" style="justify-content:flex-end;">
                 <button type="button" class="btn xs accent" data-action="open-use-session" data-id="${escapeHTML(it.package_id)}">+ Seans İşle</button>
                 <button type="button" class="btn xs ghost" data-action="open-next-staff" data-id="${escapeHTML(it.package_id)}">Planla / Uzman</button>
+                ${it.customer_phone ? `<button type="button" class="btn xs wa-btn" data-action="wa-session" data-id="${escapeHTML(it.package_id)}" title="WhatsApp ile seans hatırlatması gönder">WhatsApp</button>` : ''}
                 <button type="button" class="btn xs ghost" data-action="open-customer" data-id="${escapeHTML(it.customer_id)}">Detay</button>
               </div>
             </td>
@@ -1312,6 +1329,7 @@ function renderInstallmentsTab() {
             <td style="text-align:right;">
               <div class="pill-row" style="justify-content:flex-end;">
                 ${canPay ? `<button type="button" class="btn xs primary" data-action="open-pay" data-rec-id="${escapeHTML(inst.receivable_id)}" data-amount="${inst.remaining}" data-rec-rem="${inst.receivable_remaining}" data-label="${escapeHTML(inst.customer_name)} — ${escapeHTML(inst.description)} (#${inst.installment_no})">Ödeme Al</button>` : ''}
+                ${canPay && inst.customer_phone ? `<button type="button" class="btn xs wa-btn" data-action="wa-installment" data-phone="${escapeHTML(inst.customer_phone)}" data-name="${escapeHTML(inst.customer_name || '')}" data-due="${escapeHTML(inst.due_date || '')}" data-amount="${inst.remaining}" data-overdue="${inst.is_overdue ? '1' : '0'}" title="WhatsApp ile taksit hatırlatması gönder">WhatsApp</button>` : ''}
                 ${canPay && inst.installment_id ? `<button type="button" class="btn xs ghost" data-action="edit-installment" data-inst-id="${escapeHTML(inst.installment_id)}" data-due="${escapeHTML(inst.due_date || '')}" data-amount="${inst.amount}" data-label="${escapeHTML(inst.customer_name)} — ${escapeHTML(inst.description)} (#${inst.installment_no})">Düzenle</button>` : ''}
                 <button type="button" class="btn xs danger-outline" data-action="delete-installment" data-inst-id="${escapeHTML(inst.installment_id || '')}" data-rec-id="${escapeHTML(inst.receivable_id)}">Sil</button>
               </div>
