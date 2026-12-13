@@ -837,6 +837,8 @@ function openUseSessionModal(pkgId) {
       populateStaffPicker('#use-session-next-staff-select', '#use-session-next-staff-manual', '', '— Değişiklik yok (Genel tercih geçerli) —');
     }
   }
+  state.useSessionConflict = null;
+  $('#use-session-conflict-banner')?.classList.add('hidden');
   $('#use-session-modal').classList.remove('hidden');
 }
 
@@ -852,8 +854,13 @@ function openNextStaffModal(pkgId) {
   if (nd) nd.value = pkg.next_session_date || '';
   if (nt) nt.value = pkg.next_session_time || '';
   if (nn) nn.value = pkg.next_session_note || '';
+  state.nextStaffConflict = null;
+  $('#next-staff-conflict-banner')?.classList.add('hidden');
   populateStaffPicker('#next-staff-select', '#next-staff-manual', pkg.next_session_staff_name || '', '— Özel istek yok (Genel tercih geçerli) —');
   $('#next-staff-modal').classList.remove('hidden');
+  if (pkg.next_session_date && typeof scheduleModalConflictCheck === 'function') {
+    scheduleModalConflictCheck('next-staff');
+  }
 }
 
 const PAY_SPLIT_METHODS = ['cash', 'credit_card', 'bank_transfer'];

@@ -300,16 +300,20 @@
       <!-- 1C. UPCOMING & COMPLETED SESSIONS (SEANSLAR) -->
       <section id="sec-upcoming-sessions" class="panel hidden">
         <div class="toolbar" style="margin-bottom:10px;">
-          <div class="pill-row" style="flex-wrap:wrap;">
+          <div id="sessions-subtabs-row" class="pill-row" style="flex-wrap:wrap;">
             <button type="button" class="btn ghost active-filter" data-upcoming-filter="all" id="up-tab-all">Girilecekler (0)</button>
             <button type="button" class="btn ghost" data-upcoming-filter="today" id="up-tab-today">Bugün & Geçen (0)</button>
             <button type="button" class="btn ghost" data-upcoming-filter="scheduled" id="up-tab-scheduled">Tarihli Planlananlar (0)</button>
             <button type="button" class="btn ghost" data-upcoming-filter="unscheduled" id="up-tab-unscheduled">Tarih Bekleyenler (0)</button>
             <button type="button" class="btn ghost" data-upcoming-filter="completed" id="up-tab-completed">Girilmiş Seanslar (0)</button>
           </div>
-          <div class="pill-row" style="flex-wrap:wrap;">
+          <div class="pill-row" style="flex-wrap:wrap;gap:8px;">
             <span id="sessions-filter-summary" class="muted small"></span>
             <button type="button" id="sessions-clear-filters-btn" class="btn xs danger-outline hidden">Filtreleri Temizle</button>
+            <div class="view-toggle" role="group" aria-label="Görünüm">
+              <button type="button" class="btn xs ghost active-filter" data-sessions-view="list" id="sessions-view-list-btn">☰ Liste</button>
+              <button type="button" class="btn xs ghost" data-sessions-view="calendar" id="sessions-view-cal-btn">📅 Günlük Takvim</button>
+            </div>
           </div>
         </div>
 
@@ -333,7 +337,7 @@
             <button type="button" id="upcoming-special-btn" class="btn ghost" title="Yalnızca bir sonraki seansı için özel uzman isteyen müşteriler">Sadece Özel Uzman İsteği</button>
             <input id="upcoming-search" class="search-input" type="search" placeholder="Müşteri, hizmet, bölge veya uzman ara..." style="flex:1;min-width:210px;" />
           </div>
-          <div class="sessions-filter-row" style="margin-top:8px;">
+          <div id="sessions-date-filter-row" class="sessions-filter-row" style="margin-top:8px;">
             <div class="pill-row" style="flex-wrap:wrap;gap:6px;">
               <span class="muted small" style="font-weight:600;">Tarih:</span>
               <input id="upcoming-date-from" type="date" class="toolbar-date" title="Başlangıç Tarihi" />
@@ -350,7 +354,7 @@
           </div>
         </div>
 
-        <div class="card" style="padding:0;">
+        <div id="sessions-list-card" class="card" style="padding:0;">
           <div class="table-wrap">
             <table class="data-table">
               <thead>
@@ -368,6 +372,20 @@
             </table>
           </div>
           <div id="upcoming-sessions-pager" class="pager-bar hidden"></div>
+        </div>
+
+        <div id="sessions-calendar-wrap" class="card hidden" style="padding:0;">
+          <div class="cal-day-toolbar">
+            <div class="pill-row" style="flex-wrap:wrap;gap:6px;">
+              <button type="button" id="cal-prev-day-btn" class="btn xs ghost">◀ Önceki Gün</button>
+              <input id="cal-day-date" type="date" class="toolbar-date" title="Takvim Günü" />
+              <button type="button" id="cal-today-btn" class="btn xs ghost">Bugün</button>
+              <button type="button" id="cal-next-day-btn" class="btn xs ghost">Sonraki Gün ▶</button>
+              <strong id="cal-day-title" style="margin-left:6px;font-size:0.95rem;">—</strong>
+            </div>
+            <div id="cal-day-summary" class="muted small">—</div>
+          </div>
+          <div id="sessions-calendar-grid" class="table-wrap"></div>
         </div>
       </section>
 
@@ -831,6 +849,7 @@
             <select id="use-session-next-staff-select" data-staff-select="use-session-next-staff-manual"></select>
           </label>
           <input id="use-session-next-staff-manual" class="hidden" style="margin-top:6px;" placeholder="Bir sonraki seans için uzman adını yazın" />
+          <div id="use-session-conflict-banner" class="settle-banner hidden small" style="margin-top:8px;"></div>
           <div class="muted small" style="margin-top:4px;">Girilen tarih, saat ve uzman otomatik olarak <strong>Girilecek Seanslar</strong> ekranında görünür.</div>
         </div>
         <button class="btn accent full" type="submit">1 Seans Tamamlandı Olarak İşle</button>
@@ -860,6 +879,7 @@
           <select id="next-staff-select" data-staff-select="next-staff-manual"></select>
         </label>
         <input id="next-staff-manual" class="hidden" placeholder="Uzman adını yazın (Örn: Elif Hanım)" />
+        <div id="next-staff-conflict-banner" class="settle-banner hidden small"></div>
         <label>Seans Notu (Opsiyonel)
           <input id="next-staff-note" placeholder="Örn: Müşteri özellikle Elif Hanım istedi, öğleden sonra gelecek" />
         </label>
@@ -1424,6 +1444,7 @@
   <script src="/js/receipts.js"></script>
   <script src="/js/contracts.js"></script>
   <script src="/js/finance_ops.js"></script>
+  <script src="/js/sessions_calendar.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

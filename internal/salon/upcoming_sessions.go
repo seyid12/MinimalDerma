@@ -510,3 +510,147 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 		"has_more": offset+len(items) < total,
 	})
 }
+
+type sessionConflictItemDTO struct {
+	PackageID          uuid.UUID `json:"package_id"`
+	CustomerID         uuid.UUID `json:"customer_id"`
+	CustomerName       string    `json:"customer_name"`
+	ServiceName        string    `json:"service_name"`
+	SubType            string    `json:"sub_type,omitempty"`
+	NextSessionNo      int       `json:"next_session_no"`
+	TotalSessions      int       `json:"total_sessions"`
+	EffectiveStaffName string    `json:"effective_staff_name,omitempty"`
+	NextSessionTime    string    `json:"next_session_time,omitempty"`
+	ExactTime          bool      `json:"exact_time"`
+	DiffMinutes        int       `json:"diff_minutes"`
+}
+
+// parseHHMMMinutes parses "HH:MM" into minutes since midnight; returns -1 if empty or invalid.
+func parseHHMMMinutes(raw string) int {
+	s := strings.TrimSpace(raw)
+	if len(s) != 5 || s[2] != ':' {
+		return -1
+	}
+	h := int(s[0]-'0')*10 + int(s[1]-'0')
+	m := int(s[3]-'0')*10 + int(s[4]-'0')
+	if s[0] < '0' || s[0] > '9' || s[1] < '0' || s[1] > '9' || s[3] < '0' || s[3] > '9' || s[4] < '0' || s[4] > '9' {
+		return -1
+	}
+	if h < 0 || h > 23 || m < 0 || m > 59 {
+		return -1
+	}
+	return h*60 + m
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// CheckSessionConflicts handles GET /api/v1/sessions/conflicts?date=YYYY-MM-DD&time=HH:MM&staff=...&exclude_package_id=...
+// Detects exact and near-time (<=30 min) double-bookings for the same specialist on the same day.
+func (h *Handler) CheckSessionConflicts(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+
+	datePtr, err := parseOptionalDateParam(r.URL.Query().Get("date"))
+	if err != nil || datePtr == nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_date", "geçerli bir tarih (YYYY-MM-DD) gereklidir")
+		return
+	}
+	reqTime := strings.TrimSpace(r.URL.Query().Get("time"))
+	reqMin := parseHHMMMinutes(reqTime)
+	reqStaff := strings.TrimSpace(r.URL.Query().Get("staff"))
+	reqStaffLow := strings.ToLower(reqStaff)
+
+	var excludePkgID *uuid.UUID
+	if rawEx := strings.TrimSpace(r.URL.Query().Get("exclude_package_id")); rawEx != "" {
+		parsed, pErr := uuid.Parse(rawEx)
+		if pErr == nil {
+			excludePkgID = &parsed
+		}
+	}
+
+	staffConflicts := make([]sessionConflictItemDTO, 0)
+	sameTimeOthers := make([]sessionConflictItemDTO, 0)
+	staffDayCount := 0
+
+	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
+		rows, qErr := tx.Query(r.Context(), `
+			SELECT p.id,
+			       p.customer_id,
+			       c.full_name,
+			       s.name,
+			       COALESCE(p.sub_type, ''),
+			       GREATEST(p.total_sessions - p.remaining_sessions + 1, 1) AS next_session_no,
+			       p.total_sessions,
+			       COALESCE(
+			           NULLIF(TRIM(p.next_session_staff_name), ''),
+			           NULLIF(TRIM(p.assigned_staff_name), ''),
+			           NULLIF(TRIM(c.preferred_staff_name), ''),
+			           ''
+			       ) AS effective_staff_name,
+			       COALESCE(p.next_session_time, '') AS next_session_time
+			FROM packages p
+			JOIN customers c ON c.id = p.customer_id AND c.tenant_id = p.tenant_id
+			JOIN services s ON s.id = p.service_id AND s.tenant_id = p.tenant_id
+			WHERE p.tenant_id = $1
+			  AND p.status = 'active'
+			  AND p.remaining_sessions > 0
+			  AND p.next_session_date = $2::date
+			  AND ($3::uuid IS NULL OR p.id <> $3::uuid)
+			ORDER BY COALESCE(NULLIF(p.next_session_time, ''), '99:99') ASC, LOWER(c.full_name) ASC
+		`, claims.TenantID, *datePtr, excludePkgID)
+		if qErr != nil {
+			return qErr
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var it sessionConflictItemDTO
+			if sErr := rows.Scan(
+				&it.PackageID, &it.CustomerID, &it.CustomerName, &it.ServiceName, &it.SubType,
+				&it.NextSessionNo, &it.TotalSessions, &it.EffectiveStaffName, &it.NextSessionTime,
+			); sErr != nil {
+				return sErr
+			}
+
+			sameStaff := reqStaffLow != "" && strings.ToLower(strings.TrimSpace(it.EffectiveStaffName)) == reqStaffLow
+			if sameStaff {
+				staffDayCount++
+			}
+
+			rowMin := parseHHMMMinutes(it.NextSessionTime)
+			if reqMin >= 0 && rowMin >= 0 {
+				diff := absInt(rowMin - reqMin)
+				it.DiffMinutes = diff
+				it.ExactTime = diff == 0
+				if sameStaff && diff <= 30 {
+					staffConflicts = append(staffConflicts, it)
+				} else if !sameStaff && diff == 0 {
+					sameTimeOthers = append(sameTimeOthers, it)
+				}
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		h.logger.Error("check session conflicts failed", "tenant_id", claims.TenantID, "error", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "çakışma kontrolü yapılamadı")
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"date":             *datePtr,
+		"time":             reqTime,
+		"staff":            reqStaff,
+		"staff_day_count":  staffDayCount,
+		"staff_conflicts":  staffConflicts,
+		"same_time_others": sameTimeOthers,
+	})
+}

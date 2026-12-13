@@ -1227,20 +1227,24 @@ function renderUpcomingSessionsTab() {
   };
 
   const list = page.items || [];
+  const listConflictIds = typeof detectConflictPackageIds === 'function' ? detectConflictPackageIds(list) : new Set();
   tbody.innerHTML = list.length
     ? list.map((it) => {
+        const isConflict = listConflictIds.has(it.package_id);
         let rowCls = '';
         let schedHTML = '<span class="muted small">Tarih belirlenmedi</span>';
         const timePart = it.next_session_time ? ` • <strong>${escapeHTML(it.next_session_time)}</strong>` : '';
+        const conflictBadge = isConflict ? ' <span class="badge overdue" title="Aynı uzman için aynı gün/saat çakışması!">Çakışma!</span>' : '';
         if (it.schedule_status === 'today') {
           rowCls = 'row-due-today';
-          schedHTML = `<span class="badge pending">BUGÜN</span>${timePart}<div class="muted small">${escapeHTML(formatDateTR(it.next_session_date))}</div>`;
+          schedHTML = `<span class="badge pending">BUGÜN</span>${timePart}${conflictBadge}<div class="muted small">${escapeHTML(formatDateTR(it.next_session_date))}</div>`;
         } else if (it.schedule_status === 'overdue') {
           rowCls = 'row-overdue';
-          schedHTML = `<span class="badge overdue">TARİHİ GEÇTİ</span>${timePart}<div class="muted small">${escapeHTML(formatDateTR(it.next_session_date))}</div>`;
+          schedHTML = `<span class="badge overdue">TARİHİ GEÇTİ</span>${timePart}${conflictBadge}<div class="muted small">${escapeHTML(formatDateTR(it.next_session_date))}</div>`;
         } else if (it.schedule_status === 'upcoming' && it.next_session_date) {
-          schedHTML = `<strong>${escapeHTML(formatDateTR(it.next_session_date))}</strong>${timePart}`;
+          schedHTML = `<strong>${escapeHTML(formatDateTR(it.next_session_date))}</strong>${timePart}${conflictBadge}`;
         }
+        if (isConflict) rowCls = 'row-overdue';
 
         const svcTitle = it.sub_type ? `${it.service_name} — ${it.sub_type}` : (it.service_name || 'Hizmet');
         const zonesTxt = Array.isArray(it.zone_names) && it.zone_names.length ? it.zone_names.join(', ') : '';

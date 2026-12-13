@@ -39,6 +39,11 @@ const state = {
   upcomingSessionsSearch: '',
   upcomingSessionsPage: { items: [], total: 0, counts: { all: 0, today: 0, scheduled: 0, unscheduled: 0, completed: 0 }, offset: 0 },
   completedSessionsPage: { items: [], total: 0, offset: 0 },
+  sessionsViewMode: 'list', // list | calendar
+  calendarDate: '',
+  calendarDayItems: [],
+  nextStaffConflict: null,
+  useSessionConflict: null,
   installmentFilter: 'overdue', // overdue | open | paid
   installmentsPage: { items: [], total: 0, total_amount: 0, counts: { overdue: 0, open: 0, paid: 0 }, offset: 0 },
   cashFrom: '',
@@ -655,7 +660,13 @@ async function loadAllData() {
     renderServicesTab();
 
     const tasks = [loadCustomersPage()];
-    if (state.section === 'upcoming-sessions') tasks.push(loadUpcomingSessionsPage());
+    if (state.section === 'upcoming-sessions') {
+      if (state.sessionsViewMode === 'calendar' && typeof loadSessionsCalendarDay === 'function') {
+        tasks.push(loadSessionsCalendarDay());
+      } else {
+        tasks.push(loadUpcomingSessionsPage());
+      }
+    }
     if (state.section === 'installments') tasks.push(loadInstallmentsPage());
     if (state.section === 'cash-register' && typeof loadCashRegisterData === 'function') tasks.push(loadCashRegisterData());
     if (state.section === 'archive') tasks.push(loadArchivePage());

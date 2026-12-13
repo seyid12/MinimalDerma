@@ -78,7 +78,11 @@ document.addEventListener('DOMContentLoaded', () => {
         loadDashboardSummary();
         loadCustomersPage();
       } else if (sec === 'upcoming-sessions') {
-        loadUpcomingSessionsPage();
+        if (state.sessionsViewMode === 'calendar') {
+          loadSessionsCalendarDay();
+        } else {
+          loadUpcomingSessionsPage();
+        }
       } else if (sec === 'installments') {
         loadInstallmentsPage();
       } else if (sec === 'cash-register') {
@@ -669,6 +673,10 @@ document.addEventListener('DOMContentLoaded', () => {
         : '';
       const nextSessionDate = showNext ? String($('#use-session-next-date')?.value || '').trim() : '';
       const nextSessionTime = showNext ? String($('#use-session-next-time')?.value || '').trim() : '';
+      if (showNext && nextSessionDate && nextSessionTime && typeof runModalConflictCheck === 'function') {
+        const conflict = await runModalConflictCheck('use-session');
+        if (!confirmSessionConflictIfAny(conflict)) return;
+      }
       const res = await api(`/api/v1/packages/${pkgId}/use-session`, {
         method: 'POST',
         body: JSON.stringify({
@@ -697,6 +705,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const nextDate = String($('#next-staff-date')?.value || '').trim();
       const nextTime = String($('#next-staff-time')?.value || '').trim();
       const nextNote = String($('#next-staff-note')?.value || '').trim();
+      if (nextDate && nextTime && typeof runModalConflictCheck === 'function') {
+        const conflict = await runModalConflictCheck('next-staff');
+        if (!confirmSessionConflictIfAny(conflict)) return;
+      }
       await api(`/api/v1/packages/${pkgId}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -1588,6 +1600,46 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // Live conflict check listeners in Next Staff & Use Session modals
+  ['#next-staff-date', '#next-staff-time', '#next-staff-select', '#next-staff-manual'].forEach((sel) => {
+    $(sel)?.addEventListener('change', () => scheduleModalConflictCheck('next-staff'));
+    $(sel)?.addEventListener('input', () => scheduleModalConflictCheck('next-staff'));
+  });
+  ['#use-session-next-date', '#use-session-next-time', '#use-session-next-staff-select', '#use-session-next-staff-manual'].forEach((sel) => {
+    $(sel)?.addEventListener('change', () => scheduleModalConflictCheck('use-session'));
+    $(sel)?.addEventListener('input', () => scheduleModalConflictCheck('use-session'));
+  });
+
+  // List <-> Daily Hourly Calendar toggle & Day navigation
+  const reloadActiveSessionsView = () => {
+    if (state.sessionsViewMode === 'calendar') {
+      loadSessionsCalendarDay();
+    } else {
+      loadUpcomingSessionsPage();
+    }
+  };
+  document.querySelectorAll('[data-sessions-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setSessionsViewMode(btn.dataset.sessionsView || 'list');
+    });
+  });
+  $('#cal-prev-day-btn')?.addEventListener('click', () => {
+    state.calendarDate = shiftISODate(state.calendarDate || todayISO(), -1);
+    loadSessionsCalendarDay();
+  });
+  $('#cal-next-day-btn')?.addEventListener('click', () => {
+    state.calendarDate = shiftISODate(state.calendarDate || todayISO(), 1);
+    loadSessionsCalendarDay();
+  });
+  $('#cal-today-btn')?.addEventListener('click', () => {
+    state.calendarDate = todayISO();
+    loadSessionsCalendarDay();
+  });
+  $('#cal-day-date')?.addEventListener('change', (e) => {
+    state.calendarDate = e.target.value || todayISO();
+    loadSessionsCalendarDay();
+  });
+
   document.querySelectorAll('[data-upcoming-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const prevCompleted = state.upcomingSessionsFilter === 'completed';
@@ -1617,14 +1669,14 @@ document.addEventListener('DOMContentLoaded', () => {
     state.upcomingSessionsServiceId = e.target.value || '';
     state.upcomingSessionsPage.offset = 0;
     state.completedSessionsPage.offset = 0;
-    loadUpcomingSessionsPage();
+    reloadActiveSessionsView();
   });
 
   $('#upcoming-staff-filter')?.addEventListener('change', (e) => {
     state.upcomingSessionsStaff = e.target.value || '';
     state.upcomingSessionsPage.offset = 0;
     state.completedSessionsPage.offset = 0;
-    loadUpcomingSessionsPage();
+    reloadActiveSessionsView();
   });
 
   $('#upcoming-sort')?.addEventListener('change', (e) => {
@@ -1637,7 +1689,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#upcoming-special-btn')?.addEventListener('click', () => {
     state.upcomingSessionsOnlySpecial = !state.upcomingSessionsOnlySpecial;
     state.upcomingSessionsPage.offset = 0;
-    loadUpcomingSessionsPage();
+    reloadActiveSessionsView();
   });
 
   $('#upcoming-date-from')?.addEventListener('change', (e) => {
@@ -1688,7 +1740,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (searchEl) searchEl.value = '';
     state.upcomingSessionsPage.offset = 0;
     state.completedSessionsPage.offset = 0;
-    loadUpcomingSessionsPage();
+    reloadActiveSessionsView();
   });
 
   let upcomingSearchTimer = null;
@@ -1697,7 +1749,7 @@ document.addEventListener('DOMContentLoaded', () => {
     state.upcomingSessionsPage.offset = 0;
     state.completedSessionsPage.offset = 0;
     clearTimeout(upcomingSearchTimer);
-    upcomingSearchTimer = setTimeout(() => { loadUpcomingSessionsPage(); }, 220);
+    upcomingSearchTimer = setTimeout(() => { reloadActiveSessionsView(); }, 220);
   });
 
   document.querySelectorAll('[data-inst-filter]').forEach((btn) => {
