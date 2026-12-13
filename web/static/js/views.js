@@ -1061,6 +1061,87 @@ function renderUpcomingSessionsTab() {
   if (thDate) thDate.textContent = isCompleted ? 'İşlenme Tarihi / Saat' : 'Planlanan Tarih / Saat';
   if (thStaff) thStaff.textContent = isCompleted ? 'Giren Uzman & Not' : 'Girecek Uzman & Not';
 
+  // Sync Service filter dropdown
+  const svcSel = $('#upcoming-service-filter');
+  if (svcSel) {
+    const curSvc = state.upcomingSessionsServiceId || '';
+    const sortedSvcs = [...(state.services || [])].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'tr'));
+    svcSel.innerHTML = '<option value="">Tüm Hizmetler</option>'
+      + sortedSvcs.map((s) => `<option value="${escapeHTML(s.id)}" ${curSvc === s.id ? 'selected' : ''}>${escapeHTML(s.name)}</option>`).join('');
+  }
+
+  // Sync Sort options depending on Upcoming vs Completed mode
+  const sortSel = $('#upcoming-sort');
+  if (sortSel) {
+    const sortOpts = isCompleted
+      ? [
+          ['newest', 'Sırala: En Yeni'],
+          ['oldest', 'Sırala: En Eski'],
+          ['name_asc', 'Sırala: Müşteri (A–Z)'],
+          ['name_desc', 'Sırala: Müşteri (Z–A)'],
+          ['staff_asc', 'Sırala: Uzmana Göre (A–Z)'],
+        ]
+      : [
+          ['schedule', 'Sırala: Tarih & Öncelik'],
+          ['name_asc', 'Sırala: Müşteri (A–Z)'],
+          ['name_desc', 'Sırala: Müşteri (Z–A)'],
+          ['remaining_asc', 'Sırala: En Az Kalan Seans'],
+          ['remaining_desc', 'Sırala: En Çok Kalan Seans'],
+          ['staff_asc', 'Sırala: Uzmana Göre (A–Z)'],
+          ['newest', 'Sırala: En Yeni Paket'],
+        ];
+    const validKeys = new Set(sortOpts.map((o) => o[0]));
+    const activeSort = validKeys.has(state.upcomingSessionsSort) ? state.upcomingSessionsSort : sortOpts[0][0];
+    sortSel.innerHTML = sortOpts.map(([val, lbl]) => `<option value="${val}" ${activeSort === val ? 'selected' : ''}>${lbl}</option>`).join('');
+  }
+
+  // Sync Special Request button, Quick Date buttons & Date inputs
+  const specialBtn = $('#upcoming-special-btn');
+  if (specialBtn) {
+    specialBtn.classList.toggle('hidden', isCompleted);
+    specialBtn.classList.toggle('active-filter', Boolean(state.upcomingSessionsOnlySpecial));
+  }
+  $('#up-qdate-tomorrow')?.classList.toggle('hidden', isCompleted);
+  $('#up-qdate-yesterday')?.classList.toggle('hidden', !isCompleted);
+  document.querySelectorAll('[data-sessions-quick-date]').forEach((b) => {
+    b.classList.toggle('active-filter', b.dataset.sessionsQuickDate === state.upcomingSessionsQuickDate);
+  });
+  const dfEl = $('#upcoming-date-from');
+  const dtEl = $('#upcoming-date-to');
+  if (dfEl && dfEl.value !== (state.upcomingSessionsDateFrom || '')) dfEl.value = state.upcomingSessionsDateFrom || '';
+  if (dtEl && dtEl.value !== (state.upcomingSessionsDateTo || '')) dtEl.value = state.upcomingSessionsDateTo || '';
+
+  // Live filter summary & Clear Filters button
+  const activeTotal = isCompleted ? Number(cPage.total || 0) : Number(page.total || 0);
+  const summaryParts = [];
+  if (state.upcomingSessionsStaff === '__unassigned__') summaryParts.push('Uzman Atanmamış');
+  else if (state.upcomingSessionsStaff) summaryParts.push(state.upcomingSessionsStaff);
+  if (state.upcomingSessionsServiceId) {
+    const sObj = (state.services || []).find((x) => x.id === state.upcomingSessionsServiceId);
+    if (sObj) summaryParts.push(sObj.name);
+  }
+  if (state.upcomingSessionsOnlySpecial && !isCompleted) summaryParts.push('Özel İstek');
+  if (state.upcomingSessionsDateFrom || state.upcomingSessionsDateTo) {
+    const fLbl = state.upcomingSessionsDateFrom ? formatDateTR(state.upcomingSessionsDateFrom) : '...';
+    const tLbl = state.upcomingSessionsDateTo ? formatDateTR(state.upcomingSessionsDateTo) : '...';
+    summaryParts.push(fLbl === tLbl ? fLbl : `${fLbl} – ${tLbl}`);
+  }
+  const hasFilters = Boolean(
+    state.upcomingSessionsStaff ||
+    state.upcomingSessionsServiceId ||
+    state.upcomingSessionsDateFrom ||
+    state.upcomingSessionsDateTo ||
+    (state.upcomingSessionsOnlySpecial && !isCompleted) ||
+    state.upcomingSessionsSearch.trim()
+  );
+  const sumEl = $('#sessions-filter-summary');
+  if (sumEl) {
+    sumEl.textContent = summaryParts.length
+      ? `${summaryParts.join(' • ')} • Toplam ${activeTotal} seans`
+      : `Toplam ${activeTotal} seans`;
+  }
+  $('#sessions-clear-filters-btn')?.classList.toggle('hidden', !hasFilters);
+
   const staffSel = $('#upcoming-staff-filter');
   if (staffSel) {
     const names = new Set((state.staff || []).map((s) => String(s.name || '').trim()).filter(Boolean));

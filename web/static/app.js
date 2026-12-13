@@ -1282,17 +1282,140 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  function computeQuickDateRange(preset) {
+    const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (preset === 'today') {
+      const s = fmt(today);
+      return [s, s];
+    }
+    if (preset === 'tomorrow') {
+      const d = new Date(today);
+      d.setDate(d.getDate() + 1);
+      const s = fmt(d);
+      return [s, s];
+    }
+    if (preset === 'yesterday') {
+      const d = new Date(today);
+      d.setDate(d.getDate() - 1);
+      const s = fmt(d);
+      return [s, s];
+    }
+    if (preset === 'week') {
+      const dow = (today.getDay() + 6) % 7; // Monday = 0
+      const start = new Date(today);
+      start.setDate(start.getDate() - dow);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 6);
+      return [fmt(start), fmt(end)];
+    }
+    if (preset === 'month') {
+      const start = new Date(today.getFullYear(), today.getMonth(), 1);
+      const end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+      return [fmt(start), fmt(end)];
+    }
+    return ['', ''];
+  }
+
   document.querySelectorAll('[data-upcoming-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.upcomingSessionsFilter = btn.dataset.upcomingFilter || 'all';
+      const prevCompleted = state.upcomingSessionsFilter === 'completed';
+      const nextFilter = btn.dataset.upcomingFilter || 'all';
+      const nextCompleted = nextFilter === 'completed';
+      state.upcomingSessionsFilter = nextFilter;
+      if (prevCompleted !== nextCompleted) {
+        state.upcomingSessionsSort = nextCompleted ? 'newest' : 'schedule';
+        if (nextCompleted && state.upcomingSessionsQuickDate === 'tomorrow') {
+          state.upcomingSessionsQuickDate = '';
+          state.upcomingSessionsDateFrom = '';
+          state.upcomingSessionsDateTo = '';
+        }
+        if (!nextCompleted && state.upcomingSessionsQuickDate === 'yesterday') {
+          state.upcomingSessionsQuickDate = '';
+          state.upcomingSessionsDateFrom = '';
+          state.upcomingSessionsDateTo = '';
+        }
+      }
       state.upcomingSessionsPage.offset = 0;
       state.completedSessionsPage.offset = 0;
       loadUpcomingSessionsPage();
     });
   });
 
+  $('#upcoming-service-filter')?.addEventListener('change', (e) => {
+    state.upcomingSessionsServiceId = e.target.value || '';
+    state.upcomingSessionsPage.offset = 0;
+    state.completedSessionsPage.offset = 0;
+    loadUpcomingSessionsPage();
+  });
+
   $('#upcoming-staff-filter')?.addEventListener('change', (e) => {
     state.upcomingSessionsStaff = e.target.value || '';
+    state.upcomingSessionsPage.offset = 0;
+    state.completedSessionsPage.offset = 0;
+    loadUpcomingSessionsPage();
+  });
+
+  $('#upcoming-sort')?.addEventListener('change', (e) => {
+    state.upcomingSessionsSort = e.target.value || 'schedule';
+    state.upcomingSessionsPage.offset = 0;
+    state.completedSessionsPage.offset = 0;
+    loadUpcomingSessionsPage();
+  });
+
+  $('#upcoming-special-btn')?.addEventListener('click', () => {
+    state.upcomingSessionsOnlySpecial = !state.upcomingSessionsOnlySpecial;
+    state.upcomingSessionsPage.offset = 0;
+    loadUpcomingSessionsPage();
+  });
+
+  $('#upcoming-date-from')?.addEventListener('change', (e) => {
+    state.upcomingSessionsDateFrom = e.target.value || '';
+    state.upcomingSessionsQuickDate = '';
+    state.upcomingSessionsPage.offset = 0;
+    state.completedSessionsPage.offset = 0;
+    loadUpcomingSessionsPage();
+  });
+
+  $('#upcoming-date-to')?.addEventListener('change', (e) => {
+    state.upcomingSessionsDateTo = e.target.value || '';
+    state.upcomingSessionsQuickDate = '';
+    state.upcomingSessionsPage.offset = 0;
+    state.completedSessionsPage.offset = 0;
+    loadUpcomingSessionsPage();
+  });
+
+  document.querySelectorAll('[data-sessions-quick-date]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.sessionsQuickDate || '';
+      if (state.upcomingSessionsQuickDate === preset) {
+        state.upcomingSessionsQuickDate = '';
+        state.upcomingSessionsDateFrom = '';
+        state.upcomingSessionsDateTo = '';
+      } else {
+        const [from, to] = computeQuickDateRange(preset);
+        state.upcomingSessionsQuickDate = preset;
+        state.upcomingSessionsDateFrom = from;
+        state.upcomingSessionsDateTo = to;
+      }
+      state.upcomingSessionsPage.offset = 0;
+      state.completedSessionsPage.offset = 0;
+      loadUpcomingSessionsPage();
+    });
+  });
+
+  $('#sessions-clear-filters-btn')?.addEventListener('click', () => {
+    state.upcomingSessionsStaff = '';
+    state.upcomingSessionsServiceId = '';
+    state.upcomingSessionsDateFrom = '';
+    state.upcomingSessionsDateTo = '';
+    state.upcomingSessionsQuickDate = '';
+    state.upcomingSessionsOnlySpecial = false;
+    state.upcomingSessionsSearch = '';
+    state.upcomingSessionsSort = state.upcomingSessionsFilter === 'completed' ? 'newest' : 'schedule';
+    const searchEl = $('#upcoming-search');
+    if (searchEl) searchEl.value = '';
     state.upcomingSessionsPage.offset = 0;
     state.completedSessionsPage.offset = 0;
     loadUpcomingSessionsPage();

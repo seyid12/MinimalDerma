@@ -46,9 +46,22 @@ type upcomingSessionCountsDTO struct {
 	Completed   int `json:"completed"`
 }
 
+func parseOptionalDateParam(raw string) (*string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse("2006-01-02", trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("tarih YYYY-MM-DD formatında olmalıdır")
+	}
+	formatted := parsed.Format("2006-01-02")
+	return &formatted, nil
+}
+
 // ListUpcomingSessions handles GET /api/v1/sessions/upcoming.
-// Lists active packages with remaining sessions so reception & specialists can see
-// who is coming in, which session number is next, and which specialist is assigned.
+// Lists active packages with remaining sessions with filters for schedule status,
+// specialist, service, date range, special staff request, search (including zones), and sorting.
 func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())
 	if !ok {
@@ -61,6 +74,29 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 		filter = "all"
 	}
 	staffFilter := strings.TrimSpace(r.URL.Query().Get("staff"))
+	serviceFilterRaw := strings.TrimSpace(r.URL.Query().Get("service_id"))
+	var serviceFilter *uuid.UUID
+	if serviceFilterRaw != "" {
+		parsed, err := uuid.Parse(serviceFilterRaw)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid_service_id", "geçersiz service_id")
+			return
+		}
+		serviceFilter = &parsed
+	}
+	dateFrom, err := parseOptionalDateParam(r.URL.Query().Get("date_from"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_date", err.Error())
+		return
+	}
+	dateTo, err := parseOptionalDateParam(r.URL.Query().Get("date_to"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_date", err.Error())
+		return
+	}
+	onlySpecial := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("only_special")), "true") ||
+		strings.TrimSpace(r.URL.Query().Get("only_special")) == "1"
+	sortParam := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("sort")))
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	limit, offset := parsePagination(r, 50, 500)
 
@@ -68,7 +104,7 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 	var total int
 	var counts upcomingSessionCountsDTO
 
-	err := h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
+	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
 		var tzName string
 		_ = tx.QueryRow(r.Context(), `SELECT COALESCE(timezone, 'Europe/Istanbul') FROM tenants WHERE id = $1`, claims.TenantID).Scan(&tzName)
 		loc, lErr := time.LoadLocation(tzName)
@@ -123,7 +159,7 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 			)
 		`
 
-		// Global filter counts (across all active upcoming sessions for this tenant).
+		// Global filter counts across the tenant.
 		if err := tx.QueryRow(r.Context(), baseCTE+`
 			SELECT COUNT(*)::int,
 			       COUNT(*) FILTER (WHERE schedule_status IN ('today', 'overdue'))::int,
@@ -151,6 +187,11 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 			conds = append(conds, "schedule_status = 'unscheduled'")
 		}
 
+		if serviceFilter != nil {
+			args = append(args, *serviceFilter)
+			conds = append(conds, fmt.Sprintf("service_id = $%d", len(args)))
+		}
+
 		if staffFilter == "__unassigned__" {
 			conds = append(conds, "effective_staff_name = ''")
 		} else if staffFilter != "" {
@@ -158,19 +199,56 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 			conds = append(conds, fmt.Sprintf("LOWER(effective_staff_name) = LOWER($%d)", len(args)))
 		}
 
+		if onlySpecial {
+			conds = append(conds, "staff_source = 'next_session'")
+		}
+
+		if dateFrom != nil {
+			args = append(args, *dateFrom)
+			conds = append(conds, fmt.Sprintf("next_session_date IS NOT NULL AND next_session_date >= $%d::date", len(args)))
+		}
+		if dateTo != nil {
+			args = append(args, *dateTo)
+			conds = append(conds, fmt.Sprintf("next_session_date IS NOT NULL AND next_session_date <= $%d::date", len(args)))
+		}
+
 		if query != "" {
 			args = append(args, "%"+query+"%")
 			pIdx := len(args)
 			if claims.Role == auth.RoleSpecialist {
-				conds = append(conds, fmt.Sprintf("(customer_name ILIKE $%d OR service_name ILIKE $%d OR sub_type ILIKE $%d OR effective_staff_name ILIKE $%d)", pIdx, pIdx, pIdx, pIdx))
+				conds = append(conds, fmt.Sprintf("(customer_name ILIKE $%d OR service_name ILIKE $%d OR sub_type ILIKE $%d OR effective_staff_name ILIKE $%d OR zone_names::text ILIKE $%d)", pIdx, pIdx, pIdx, pIdx, pIdx))
 			} else {
-				conds = append(conds, fmt.Sprintf("(customer_name ILIKE $%d OR customer_phone ILIKE $%d OR service_name ILIKE $%d OR sub_type ILIKE $%d OR effective_staff_name ILIKE $%d OR next_session_note ILIKE $%d)", pIdx, pIdx, pIdx, pIdx, pIdx, pIdx))
+				conds = append(conds, fmt.Sprintf("(customer_name ILIKE $%d OR customer_phone ILIKE $%d OR service_name ILIKE $%d OR sub_type ILIKE $%d OR effective_staff_name ILIKE $%d OR next_session_note ILIKE $%d OR zone_names::text ILIKE $%d)", pIdx, pIdx, pIdx, pIdx, pIdx, pIdx, pIdx))
 			}
 		}
 
 		whereClause := strings.Join(conds, " AND ")
 		if err := tx.QueryRow(r.Context(), baseCTE+`SELECT COUNT(*)::int FROM base WHERE `+whereClause, args...).Scan(&total); err != nil {
 			return err
+		}
+
+		orderBy := `CASE schedule_status
+			             WHEN 'today' THEN 0
+			             WHEN 'overdue' THEN 1
+			             WHEN 'upcoming' THEN 2
+			             ELSE 3
+			         END ASC,
+			         next_session_date ASC NULLS LAST,
+			         CASE WHEN next_session_time = '' THEN '99:99' ELSE next_session_time END ASC,
+			         created_at DESC`
+		switch sortParam {
+		case "name_asc":
+			orderBy = "LOWER(customer_name) ASC, next_session_date ASC NULLS LAST, created_at DESC"
+		case "name_desc":
+			orderBy = "LOWER(customer_name) DESC, next_session_date ASC NULLS LAST, created_at DESC"
+		case "remaining_asc":
+			orderBy = "remaining_sessions ASC, next_session_date ASC NULLS LAST, created_at DESC"
+		case "remaining_desc":
+			orderBy = "remaining_sessions DESC, next_session_date ASC NULLS LAST, created_at DESC"
+		case "staff_asc":
+			orderBy = "CASE WHEN effective_staff_name = '' THEN 1 ELSE 0 END ASC, LOWER(effective_staff_name) ASC, next_session_date ASC NULLS LAST"
+		case "newest":
+			orderBy = "created_at DESC"
 		}
 
 		argsWithPage := append(append([]any{}, args...), limit, offset)
@@ -187,17 +265,9 @@ func (h *Handler) ListUpcomingSessions(w http.ResponseWriter, r *http.Request) {
 			       schedule_status, created_at
 			FROM base
 			WHERE %s
-			ORDER BY CASE schedule_status
-			             WHEN 'today' THEN 0
-			             WHEN 'overdue' THEN 1
-			             WHEN 'upcoming' THEN 2
-			             ELSE 3
-			         END ASC,
-			         next_session_date ASC NULLS LAST,
-			         CASE WHEN next_session_time = '' THEN '99:99' ELSE next_session_time END ASC,
-			         created_at DESC
+			ORDER BY %s
 			LIMIT $%d OFFSET $%d
-		`, baseCTE, whereClause, limIdx, offIdx)
+		`, baseCTE, whereClause, orderBy, limIdx, offIdx)
 
 		rows, err := tx.Query(r.Context(), selectSQL, argsWithPage...)
 		if err != nil {
@@ -249,6 +319,7 @@ type completedSessionListItemDTO struct {
 	CustomerID    uuid.UUID `json:"customer_id"`
 	CustomerName  string    `json:"customer_name"`
 	CustomerPhone string    `json:"customer_phone"`
+	ServiceID     uuid.UUID `json:"service_id"`
 	ServiceName   string    `json:"service_name"`
 	SubType       string    `json:"sub_type,omitempty"`
 	SessionNo     int       `json:"session_no"`
@@ -260,7 +331,8 @@ type completedSessionListItemDTO struct {
 }
 
 // ListCompletedSessions handles GET /api/v1/sessions/completed.
-// Lists performed package sessions across the tenant with optional specialist filter, search, and pagination.
+// Lists performed package sessions across the tenant with specialist, service,
+// timezone-aware date range, search (including zones), sorting, and pagination.
 func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.FromContext(r.Context())
 	if !ok {
@@ -269,13 +341,43 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 	}
 
 	staffFilter := strings.TrimSpace(r.URL.Query().Get("staff"))
+	serviceFilterRaw := strings.TrimSpace(r.URL.Query().Get("service_id"))
+	var serviceFilter *uuid.UUID
+	if serviceFilterRaw != "" {
+		parsed, err := uuid.Parse(serviceFilterRaw)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid_service_id", "geçersiz service_id")
+			return
+		}
+		serviceFilter = &parsed
+	}
+	dateFrom, err := parseOptionalDateParam(r.URL.Query().Get("date_from"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_date", err.Error())
+		return
+	}
+	dateTo, err := parseOptionalDateParam(r.URL.Query().Get("date_to"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_date", err.Error())
+		return
+	}
+	sortParam := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("sort")))
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	limit, offset := parsePagination(r, 50, 500)
 
 	items := make([]completedSessionListItemDTO, 0)
 	var total int
 
-	err := h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
+	err = h.db.WithTenantTx(r.Context(), claims.TenantID, func(tx pgx.Tx) error {
+		var tzName string
+		_ = tx.QueryRow(r.Context(), `SELECT COALESCE(timezone, 'Europe/Istanbul') FROM tenants WHERE id = $1`, claims.TenantID).Scan(&tzName)
+		if strings.TrimSpace(tzName) == "" {
+			tzName = "Europe/Istanbul"
+		}
+		if _, lErr := time.LoadLocation(tzName); lErr != nil {
+			tzName = "Europe/Istanbul"
+		}
+
 		baseCTE := `
 			WITH base AS (
 				SELECT pe.id,
@@ -283,6 +385,7 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 				       p.customer_id,
 				       c.full_name AS customer_name,
 				       c.phone AS customer_phone,
+				       p.service_id,
 				       s.name AS service_name,
 				       p.sub_type,
 				       COALESCE((pe.metadata->>'session_no')::int, 0) AS session_no,
@@ -290,7 +393,8 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 				       COALESCE(pe.metadata->'zone_names', p.zone_names, '[]'::jsonb) AS zone_names,
 				       COALESCE(BTRIM(pe.metadata->>'staff_name'), '') AS staff_name,
 				       pe.note,
-				       pe.created_at AS performed_at
+				       pe.created_at AS performed_at,
+				       (pe.created_at AT TIME ZONE $2)::date AS local_date
 				FROM package_events pe
 				JOIN packages p ON p.id = pe.package_id
 				JOIN customers c ON c.id = p.customer_id
@@ -304,7 +408,12 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 		`
 
 		conds := []string{"1=1"}
-		args := []any{claims.TenantID}
+		args := []any{claims.TenantID, tzName}
+
+		if serviceFilter != nil {
+			args = append(args, *serviceFilter)
+			conds = append(conds, fmt.Sprintf("service_id = $%d", len(args)))
+		}
 
 		if staffFilter == "__unassigned__" {
 			conds = append(conds, "staff_name = ''")
@@ -313,13 +422,22 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 			conds = append(conds, fmt.Sprintf("LOWER(staff_name) = LOWER($%d)", len(args)))
 		}
 
+		if dateFrom != nil {
+			args = append(args, *dateFrom)
+			conds = append(conds, fmt.Sprintf("local_date >= $%d::date", len(args)))
+		}
+		if dateTo != nil {
+			args = append(args, *dateTo)
+			conds = append(conds, fmt.Sprintf("local_date <= $%d::date", len(args)))
+		}
+
 		if query != "" {
 			args = append(args, "%"+query+"%")
 			pIdx := len(args)
 			if claims.Role == auth.RoleSpecialist {
-				conds = append(conds, fmt.Sprintf("(customer_name ILIKE $%d OR service_name ILIKE $%d OR sub_type ILIKE $%d OR staff_name ILIKE $%d OR note ILIKE $%d)", pIdx, pIdx, pIdx, pIdx, pIdx))
+				conds = append(conds, fmt.Sprintf("(customer_name ILIKE $%d OR service_name ILIKE $%d OR sub_type ILIKE $%d OR staff_name ILIKE $%d OR note ILIKE $%d OR zone_names::text ILIKE $%d)", pIdx, pIdx, pIdx, pIdx, pIdx, pIdx))
 			} else {
-				conds = append(conds, fmt.Sprintf("(customer_name ILIKE $%d OR customer_phone ILIKE $%d OR service_name ILIKE $%d OR sub_type ILIKE $%d OR staff_name ILIKE $%d OR note ILIKE $%d)", pIdx, pIdx, pIdx, pIdx, pIdx, pIdx))
+				conds = append(conds, fmt.Sprintf("(customer_name ILIKE $%d OR customer_phone ILIKE $%d OR service_name ILIKE $%d OR sub_type ILIKE $%d OR staff_name ILIKE $%d OR note ILIKE $%d OR zone_names::text ILIKE $%d)", pIdx, pIdx, pIdx, pIdx, pIdx, pIdx, pIdx))
 			}
 		}
 
@@ -328,19 +446,31 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 			return err
 		}
 
+		orderBy := "performed_at DESC"
+		switch sortParam {
+		case "oldest":
+			orderBy = "performed_at ASC"
+		case "name_asc":
+			orderBy = "LOWER(customer_name) ASC, performed_at DESC"
+		case "name_desc":
+			orderBy = "LOWER(customer_name) DESC, performed_at DESC"
+		case "staff_asc":
+			orderBy = "CASE WHEN staff_name = '' THEN 1 ELSE 0 END ASC, LOWER(staff_name) ASC, performed_at DESC"
+		}
+
 		argsWithPage := append(append([]any{}, args...), limit, offset)
 		limIdx := len(argsWithPage) - 1
 		offIdx := len(argsWithPage)
 
 		selectSQL := fmt.Sprintf(`%s
 			SELECT id, package_id, customer_id, customer_name, customer_phone,
-			       service_name, sub_type, session_no, total_sessions, zone_names,
+			       service_id, service_name, sub_type, session_no, total_sessions, zone_names,
 			       staff_name, note, performed_at
 			FROM base
 			WHERE %s
-			ORDER BY performed_at DESC
+			ORDER BY %s
 			LIMIT $%d OFFSET $%d
-		`, baseCTE, whereClause, limIdx, offIdx)
+		`, baseCTE, whereClause, orderBy, limIdx, offIdx)
 
 		rows, err := tx.Query(r.Context(), selectSQL, argsWithPage...)
 		if err != nil {
@@ -353,7 +483,7 @@ func (h *Handler) ListCompletedSessions(w http.ResponseWriter, r *http.Request) 
 			var rawZones []byte
 			if err := rows.Scan(
 				&it.ID, &it.PackageID, &it.CustomerID, &it.CustomerName, &it.CustomerPhone,
-				&it.ServiceName, &it.SubType, &it.SessionNo, &it.TotalSessions, &rawZones,
+				&it.ServiceID, &it.ServiceName, &it.SubType, &it.SessionNo, &it.TotalSessions, &rawZones,
 				&it.StaffName, &it.Note, &it.PerformedAt,
 			); err != nil {
 				return err

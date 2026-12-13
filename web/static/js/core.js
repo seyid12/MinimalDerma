@@ -30,6 +30,12 @@ const state = {
   customersPage: { items: [], total: 0, offset: 0 },
   upcomingSessionsFilter: 'all', // all | today | scheduled | unscheduled | completed
   upcomingSessionsStaff: '',
+  upcomingSessionsServiceId: '',
+  upcomingSessionsDateFrom: '',
+  upcomingSessionsDateTo: '',
+  upcomingSessionsQuickDate: '',
+  upcomingSessionsOnlySpecial: false,
+  upcomingSessionsSort: 'schedule',
   upcomingSessionsSearch: '',
   upcomingSessionsPage: { items: [], total: 0, counts: { all: 0, today: 0, scheduled: 0, unscheduled: 0, completed: 0 }, offset: 0 },
   completedSessionsPage: { items: [], total: 0, offset: 0 },
@@ -504,6 +510,10 @@ async function loadUpcomingSessionsPage() {
       offset: String(state.completedSessionsPage.offset || 0),
     });
     if (state.upcomingSessionsStaff) cParams.set('staff', state.upcomingSessionsStaff);
+    if (state.upcomingSessionsServiceId) cParams.set('service_id', state.upcomingSessionsServiceId);
+    if (state.upcomingSessionsDateFrom) cParams.set('date_from', state.upcomingSessionsDateFrom);
+    if (state.upcomingSessionsDateTo) cParams.set('date_to', state.upcomingSessionsDateTo);
+    if (state.upcomingSessionsSort && state.upcomingSessionsSort !== 'schedule') cParams.set('sort', state.upcomingSessionsSort);
     if (state.upcomingSessionsSearch.trim()) cParams.set('q', state.upcomingSessionsSearch.trim());
 
     const [cRes, uCountsRes] = await Promise.all([
@@ -534,6 +544,11 @@ async function loadUpcomingSessionsPage() {
     offset: String(state.upcomingSessionsPage.offset || 0),
   });
   if (state.upcomingSessionsStaff) params.set('staff', state.upcomingSessionsStaff);
+  if (state.upcomingSessionsServiceId) params.set('service_id', state.upcomingSessionsServiceId);
+  if (state.upcomingSessionsDateFrom) params.set('date_from', state.upcomingSessionsDateFrom);
+  if (state.upcomingSessionsDateTo) params.set('date_to', state.upcomingSessionsDateTo);
+  if (state.upcomingSessionsOnlySpecial) params.set('only_special', 'true');
+  if (state.upcomingSessionsSort) params.set('sort', state.upcomingSessionsSort);
   if (state.upcomingSessionsSearch.trim()) params.set('q', state.upcomingSessionsSearch.trim());
   const res = await api(`/api/v1/sessions/upcoming?${params.toString()}`).catch(() => null);
   if (!res) return;

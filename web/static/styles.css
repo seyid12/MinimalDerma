@@ -1372,6 +1372,22 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
   color: var(--muted);
 }
 
+.sessions-filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.toolbar-date {
+  width: auto;
+  padding: 6px 8px;
+  font-size: 0.82rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
 .pay-split-row {
   display: grid;
   grid-template-columns: 1.15fr 1fr auto;

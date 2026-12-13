@@ -295,9 +295,9 @@
         </div>
       </section>
 
-      <!-- 1C. UPCOMING SESSIONS (GİRİLECEK SEANSLAR) -->
+      <!-- 1C. UPCOMING & COMPLETED SESSIONS (SEANSLAR) -->
       <section id="sec-upcoming-sessions" class="panel hidden">
-        <div class="toolbar">
+        <div class="toolbar" style="margin-bottom:10px;">
           <div class="pill-row" style="flex-wrap:wrap;">
             <button type="button" class="btn ghost active-filter" data-upcoming-filter="all" id="up-tab-all">Girilecekler (0)</button>
             <button type="button" class="btn ghost" data-upcoming-filter="today" id="up-tab-today">Bugün & Geçen (0)</button>
@@ -305,11 +305,46 @@
             <button type="button" class="btn ghost" data-upcoming-filter="unscheduled" id="up-tab-unscheduled">Tarih Bekleyenler (0)</button>
             <button type="button" class="btn ghost" data-upcoming-filter="completed" id="up-tab-completed">Girilmiş Seanslar (0)</button>
           </div>
-          <div class="search-group">
+          <div class="pill-row" style="flex-wrap:wrap;">
+            <span id="sessions-filter-summary" class="muted small"></span>
+            <button type="button" id="sessions-clear-filters-btn" class="btn xs danger-outline hidden">Filtreleri Temizle</button>
+          </div>
+        </div>
+
+        <div class="sessions-filter-bar card" style="padding:12px 14px;margin-bottom:14px;">
+          <div class="sessions-filter-row">
+            <select id="upcoming-service-filter" class="toolbar-select" title="Hizmet Filtresi">
+              <option value="">Tüm Hizmetler</option>
+            </select>
             <select id="upcoming-staff-filter" class="toolbar-select" title="Uzman / Personel Filtresi">
               <option value="">Tüm Uzmanlar</option>
             </select>
-            <input id="upcoming-search" class="search-input" type="search" placeholder="Müşteri, hizmet veya uzman ara..." />
+            <select id="upcoming-sort" class="toolbar-select" title="Sıralama">
+              <option value="schedule">Sırala: Tarih & Öncelik</option>
+              <option value="name_asc">Sırala: Müşteri (A–Z)</option>
+              <option value="name_desc">Sırala: Müşteri (Z–A)</option>
+              <option value="remaining_asc">Sırala: En Az Kalan Seans</option>
+              <option value="remaining_desc">Sırala: En Çok Kalan Seans</option>
+              <option value="staff_asc">Sırala: Uzmana Göre (A–Z)</option>
+              <option value="newest">Sırala: En Yeni</option>
+            </select>
+            <button type="button" id="upcoming-special-btn" class="btn ghost" title="Yalnızca bir sonraki seansı için özel uzman isteyen müşteriler">Sadece Özel Uzman İsteği</button>
+            <input id="upcoming-search" class="search-input" type="search" placeholder="Müşteri, hizmet, bölge veya uzman ara..." style="flex:1;min-width:210px;" />
+          </div>
+          <div class="sessions-filter-row" style="margin-top:8px;">
+            <div class="pill-row" style="flex-wrap:wrap;gap:6px;">
+              <span class="muted small" style="font-weight:600;">Tarih:</span>
+              <input id="upcoming-date-from" type="date" class="toolbar-date" title="Başlangıç Tarihi" />
+              <span class="muted small">–</span>
+              <input id="upcoming-date-to" type="date" class="toolbar-date" title="Bitiş Tarihi" />
+            </div>
+            <div class="pill-row" style="flex-wrap:wrap;gap:6px;">
+              <button type="button" class="btn xs ghost" data-sessions-quick-date="today">Bugün</button>
+              <button type="button" class="btn xs ghost" data-sessions-quick-date="tomorrow" id="up-qdate-tomorrow">Yarın</button>
+              <button type="button" class="btn xs ghost hidden" data-sessions-quick-date="yesterday" id="up-qdate-yesterday">Dün</button>
+              <button type="button" class="btn xs ghost" data-sessions-quick-date="week">Bu Hafta</button>
+              <button type="button" class="btn xs ghost" data-sessions-quick-date="month">Bu Ay</button>
+            </div>
           </div>
         </div>
 
