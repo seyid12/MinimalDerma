@@ -409,33 +409,76 @@ function addSaleItemRow(defaultSessions, defaultPrice) {
   return rowEl;
 }
 
+function refreshSaleProductsChrome() {
+  const rows = Array.from(document.querySelectorAll('#sale-products-list [data-prod-row]'));
+  rows.forEach((row, i) => {
+    const lbl = row.querySelector('[data-prod-idx]');
+    if (lbl) lbl.textContent = `${i + 1}. Ürün`;
+    const rm = row.querySelector('[data-prod-remove]');
+    if (rm) rm.classList.remove('hidden');
+  });
+  updateSalePreview();
+}
+
+function addSaleProductRow() {
+  const list = $('#sale-products-list');
+  if (!list) return null;
+  const idx = list.querySelectorAll('[data-prod-row]').length + 1;
+  const wrap = document.createElement('div');
+  wrap.innerHTML = buildProductSaleRowHTML(idx);
+  const rowEl = wrap.firstElementChild;
+  list.appendChild(rowEl);
+  syncProductSaleRowUI(rowEl);
+  refreshSaleProductsChrome();
+  return rowEl;
+}
+
 function getSaleItemsSummary() {
   const rows = Array.from(document.querySelectorAll('#sale-items-list [data-sale-item]'));
-  let total = 0;
+  let serviceTotal = 0;
   let itemCount = 0;
   for (const row of rows) {
     if (isRowSplitSubTypesActive(row)) {
       const subRows = Array.from(row.querySelectorAll('[data-subtype-row]'));
       for (const sr of subRows) {
-        total += Math.max(0, Number(sr.querySelector('[data-sub-price]')?.value || 0));
+        serviceTotal += Math.max(0, Number(sr.querySelector('[data-sub-price]')?.value || 0));
         itemCount++;
       }
     } else {
-      total += Math.max(0, Number(row.querySelector('[data-sale-field="price"]')?.value || 0));
+      serviceTotal += Math.max(0, Number(row.querySelector('[data-sale-field="price"]')?.value || 0));
       itemCount++;
     }
   }
-  return { total: Math.round(total * 100) / 100, itemCount };
+  const prodRows = Array.from(document.querySelectorAll('#sale-products-list [data-prod-row]'));
+  let productTotal = 0;
+  let productCount = 0;
+  for (const pr of prodRows) {
+    const qty = Math.max(1, Number(pr.querySelector('[data-prod-field="qty"]')?.value || 1));
+    const unit = Math.max(0, Number(pr.querySelector('[data-prod-field="price"]')?.value || 0));
+    productTotal += qty * unit;
+    productCount += qty;
+  }
+  const total = Math.round((serviceTotal + productTotal) * 100) / 100;
+  return {
+    total,
+    serviceTotal: Math.round(serviceTotal * 100) / 100,
+    productTotal: Math.round(productTotal * 100) / 100,
+    itemCount,
+    productCount,
+  };
 }
 
 function updateSalePreview() {
-  const { total, itemCount } = getSaleItemsSummary();
+  const { total, itemCount, productCount } = getSaleItemsSummary();
   const down = Number($('#sale-down').value || 0);
   const count = Number($('#sale-inst-count').value || 0);
   const rem = Math.max(0, total - down);
   $('#sale-total-display').textContent = formatMoney(total);
   $('#sale-down-method-wrap').classList.toggle('hidden', down <= 0);
-  const prefix = itemCount > 1 ? `${itemCount} kalem • Toplam ${formatMoney(total)} • ` : '';
+  const parts = [];
+  if (itemCount > 1 || productCount > 0) parts.push(`${itemCount} hizmet`);
+  if (productCount > 0) parts.push(`${productCount} ürün`);
+  const prefix = parts.length ? `${parts.join(' + ')} • Toplam ${formatMoney(total)} • ` : '';
   if (total <= 0) {
     $('#sale-preview').textContent = `${prefix}Ücretsiz / fiyatsız paket olarak kaydedilir.`;
     return;
@@ -455,6 +498,8 @@ function updateSalePreview() {
 function openSaleModal() {
   const container = $('#sale-items-list');
   container.innerHTML = '';
+  const prodList = $('#sale-products-list');
+  if (prodList) prodList.innerHTML = '';
   const firstRow = addSaleItemRow(8, 0);
   $('#sale-down').value = '0';
   $('#sale-inst-count').value = '3';

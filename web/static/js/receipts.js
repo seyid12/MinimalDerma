@@ -215,12 +215,20 @@ function buildMakbuzServicesLine(customer, rec) {
     if (Number(p.package_price || 0) > 0) meta.push(formatMoney(p.package_price));
     return `${name}${zones}${meta.length ? ` (${meta.join(' • ')})` : ''}`;
   });
+  const bundledProds = rec && Array.isArray(rec.product_items) ? rec.product_items : [];
+  let prodSum = 0;
+  for (const pr of bundledProds) {
+    const prTotal = Number(pr.total_price || 0);
+    prodSum += prTotal;
+    const nm = pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name;
+    items.push(`Ürün: ${nm}${prTotal > 0 ? ` (${formatMoney(prTotal)})` : ''}`);
+  }
   const pkgSum = pkgs.length
-    ? pkgs.reduce((acc, p) => acc + Number(p.package_price || 0), 0)
+    ? pkgs.reduce((acc, p) => acc + Number(p.package_price || 0), 0) + prodSum
     : Number((rec && rec.total_amount) || 0);
   return {
     text: items.length ? items.join(' + ') : ((rec && rec.description) || '—'),
-    count: pkgs.length || (rec ? 1 : 0),
+    count: pkgs.length + bundledProds.length || (rec ? 1 : 0),
     total: Math.round(pkgSum * 100) / 100,
   };
 }

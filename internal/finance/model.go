@@ -1,9 +1,11 @@
 package finance
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -400,6 +402,75 @@ type PackageSaleItemInput struct {
 	ZoneNames     []string  `json:"zone_names,omitempty"`
 }
 
+// ProductSaleItem represents a retail product included inside a package sale.
+type ProductSaleItem struct {
+	Name       string  `json:"name"`
+	Qty        int     `json:"qty"`
+	UnitPrice  float64 `json:"unit_price"`
+	TotalPrice float64 `json:"total_price"`
+}
+
+// NormalizeProductItems trims names, enforces qty >= 1 & non-negative prices, and computes grand total.
+func NormalizeProductItems(in []ProductSaleItem) ([]ProductSaleItem, float64) {
+	if len(in) == 0 {
+		return []ProductSaleItem{}, 0
+	}
+	out := make([]ProductSaleItem, 0, len(in))
+	var sumCents int64
+	for _, raw := range in {
+		name := strings.TrimSpace(raw.Name)
+		if name == "" {
+			continue
+		}
+		qty := raw.Qty
+		if qty <= 0 {
+			qty = 1
+		}
+		unit := Round2(math.Max(0, raw.UnitPrice))
+		line := Round2(unit * float64(qty))
+		if unit <= 0 && raw.TotalPrice > 0 {
+			line = Round2(raw.TotalPrice)
+			unit = Round2(line / float64(qty))
+		}
+		sumCents += toCents(line)
+		out = append(out, ProductSaleItem{
+			Name:       name,
+			Qty:        qty,
+			UnitPrice:  unit,
+			TotalPrice: line,
+		})
+	}
+	return out, fromCents(sumCents)
+}
+
+// UnmarshalProductItems safely decodes JSONB product_items column.
+func UnmarshalProductItems(raw []byte) []ProductSaleItem {
+	if len(raw) == 0 {
+		return []ProductSaleItem{}
+	}
+	var out []ProductSaleItem
+	if err := json.Unmarshal(raw, &out); err != nil || out == nil {
+		return []ProductSaleItem{}
+	}
+	return out
+}
+
+// FormatProductItemsDescription formats product items for receivable descriptions.
+func FormatProductItemsDescription(items []ProductSaleItem) string {
+	if len(items) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(items))
+	for _, it := range items {
+		if it.Qty > 1 {
+			parts = append(parts, fmt.Sprintf("%s × %d", it.Name, it.Qty))
+		} else {
+			parts = append(parts, it.Name)
+		}
+	}
+	return "Ürün: " + strings.Join(parts, " + ")
+}
+
 // PackageSaleInput creates one or more packages + a single unified receivable + installment schedule + optional initial payment.
 type PackageSaleInput struct {
 	CustomerID       uuid.UUID              `json:"customer_id"`
@@ -409,6 +480,7 @@ type PackageSaleInput struct {
 	PackagePrice     float64                `json:"package_price,omitempty"`
 	ZoneNames        []string               `json:"zone_names,omitempty"`
 	Items            []PackageSaleItemInput `json:"items,omitempty"`
+	ProductItems     []ProductSaleItem      `json:"product_items,omitempty"`
 	DownPayment      float64                `json:"down_payment"`
 	InstallmentCount int                    `json:"installment_count"`
 	FirstDueDate     string                 `json:"first_due_date,omitempty"` // YYYY-MM-DD
@@ -502,9 +574,10 @@ type ReceivableDTO struct {
 	PaidAmount       float64       `json:"paid_amount"`
 	RefundedAmount   float64       `json:"refunded_amount"`
 	RemainingBalance float64       `json:"remaining_balance"`
-	Status           string        `json:"status"`
-	CreatedAt        time.Time     `json:"created_at"`
-	Installments     []Installment `json:"installments"`
+	Status           string            `json:"status"`
+	CreatedAt        time.Time         `json:"created_at"`
+	ProductItems     []ProductSaleItem `json:"product_items,omitempty"`
+	Installments     []Installment     `json:"installments"`
 }
 
 // PaymentSplitDTO represents a stored split leg.

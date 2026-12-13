@@ -212,13 +212,27 @@ async function renderCustomerDetail(customerId) {
     }
   }
 
+  const findLinkedReceivableForGroup = (grp) => state.receivables.find(
+    (r) => r.status !== 'cancelled' && ((grp.bundleId && r.bundle_id === grp.bundleId) || grp.items.some((p) => r.package_id === p.id))
+  );
+  const renderBundledProductsFooter = (rec) => {
+    const prods = rec && Array.isArray(rec.product_items) ? rec.product_items : [];
+    if (!prods.length) return '';
+    const labels = prods.map((pr) => `${pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name}${Number(pr.total_price || 0) > 0 ? ` (${formatMoney(pr.total_price)})` : ''}`);
+    return `<div class="muted small" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);"><strong>Paket İçi Ürün:</strong> ${escapeHTML(labels.join(' • '))}</div>`;
+  };
+
   const pkgBox = $('#detail-packages-list');
   pkgBox.innerHTML = pkgGroups.length
     ? pkgGroups.map((grp) => {
+        const linkedRec = findLinkedReceivableForGroup(grp);
+        const prodFooter = renderBundledProductsFooter(linkedRec);
         if (grp.items.length === 1) {
-          return `<div class="pkg-card">${renderPkgRow(grp.items[0])}</div>`;
+          return `<div class="pkg-card">${renderPkgRow(grp.items[0])}${prodFooter}</div>`;
         }
-        const bundleSum = grp.items.reduce((acc, x) => acc + Number(x.package_price || 0), 0);
+        const prodsSum = (linkedRec && Array.isArray(linkedRec.product_items) ? linkedRec.product_items : [])
+          .reduce((acc, pr) => acc + Number(pr.total_price || 0), 0);
+        const bundleSum = grp.items.reduce((acc, x) => acc + Number(x.package_price || 0), 0) + prodsSum;
         return `
           <div class="pkg-card bundle-card">
             <div class="bundle-head">
@@ -233,6 +247,7 @@ async function renderCustomerDetail(customerId) {
               </div>
             </div>
             ${grp.items.map((p) => `<div class="bundle-item-row">${renderPkgRow(p)}</div>`).join('')}
+            ${prodFooter}
           </div>`;
       }).join('')
     : `<div class="muted small">${archivedPkgs.length > 0 ? 'Aktif paket yok. Tamamlanan paketler aşağıdaki Arşiv bölümünde yer alır.' : 'Bu müşteriye henüz paket tanımlanmamış. "+ Paket & Taksit Ekle" ile başlayın.'}</div>`;
@@ -240,19 +255,45 @@ async function renderCustomerDetail(customerId) {
   // Product sales list (separate card right above Installments & Payments)
   const prodSalesBox = $('#detail-products-list');
   if (prodSalesBox) {
-    const prodSales = state.receivables
+    const standaloneSales = state.receivables
       .filter((r) => r.customer_id === customerId && !r.package_id && !r.bundle_id && r.status !== 'cancelled')
-      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-    prodSalesBox.innerHTML = prodSales.length
-      ? prodSales.map((r) => {
+      .map((r) => ({ kind: 'standalone', rec: r, createdAt: r.created_at || '' }));
+    const bundledSales = state.receivables
+      .filter((r) => r.customer_id === customerId && (r.package_id || r.bundle_id) && r.status !== 'cancelled' && Array.isArray(r.product_items) && r.product_items.length > 0)
+      .map((r) => ({ kind: 'bundled', rec: r, createdAt: r.created_at || '' }));
+    const allProdEntries = [...standaloneSales, ...bundledSales]
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+    prodSalesBox.innerHTML = allProdEntries.length
+      ? allProdEntries.map(({ kind, rec: r }) => {
           const dt = r.created_at ? new Date(r.created_at).toLocaleDateString('tr-TR') : '';
           const rem = Math.max(0, Number(r.remaining_balance ?? (Number(r.total_amount || 0) - (Number(r.paid_amount || 0) - Number(r.refunded_amount || 0)))));
           const paid = Math.max(0, Number(r.paid_amount || 0) - Number(r.refunded_amount || 0));
           const isPaid = rem <= 0.005;
+          const latestTx = state.customerTransactions.find((t) => t.receivable_id === r.id && t.tx_type !== 'refund');
+
+          if (kind === 'bundled') {
+            const items = r.product_items || [];
+            const prodTitle = items.map((pr) => (pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name)).join(' + ');
+            const prodTotal = items.reduce((acc, pr) => acc + Number(pr.total_price || 0), 0);
+            return `
+              <div class="inst-row ${isPaid ? 'paid' : ''}">
+                <div>
+                  <strong>${escapeHTML(prodTitle)}</strong>
+                  <span class="badge neutral" style="margin-left:6px;">Paket İçi</span>
+                  <div class="muted small">${dt ? escapeHTML(dt) + ' • ' : ''}Paket taksitlerine dahil</div>
+                </div>
+                <div class="pill-row">
+                  <strong>${formatMoney(prodTotal)}</strong>
+                  ${isPaid ? '<span class="badge paid">Ödendi</span>' : `<span class="badge pending">Kalan ${formatMoney(rem)}</span>`}
+                  ${latestTx ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(latestTx.id)}">Makbuz</button>` : ''}
+                </div>
+              </div>`;
+          }
+
           const badge = isPaid
             ? '<span class="badge paid">Ödendi</span>'
             : `<span class="badge pending">Kalan ${formatMoney(rem)}</span>`;
-          const latestTx = state.customerTransactions.find((t) => t.receivable_id === r.id && t.tx_type !== 'refund');
           const cleanTitle = String(r.description || 'Ürün Satışı').replace(/^Ürün:\s*/i, '');
           return `
             <div class="inst-row ${isPaid ? 'paid' : ''}">

@@ -46,12 +46,17 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 		}
 		sumCents += toCents(it.PackagePrice)
 	}
-	totalPrice := fromCents(sumCents)
+	cleanProducts, productsTotal := NormalizeProductItems(in.ProductItems)
+	totalPrice := fromCents(sumCents + toCents(productsTotal))
 	if totalPrice <= 0 && in.PackagePrice > 0 {
 		totalPrice = Round2(in.PackagePrice)
 	}
 	if totalPrice <= 0 {
 		return nil, fmt.Errorf("%w: package_price must be > 0", ErrValidation)
+	}
+	productsJSON, err := json.Marshal(cleanProducts)
+	if err != nil {
+		productsJSON = []byte("[]")
 	}
 
 	var initialPayTotal float64
@@ -135,7 +140,7 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 			}
 			subType := strings.TrimSpace(it.SubType)
 			itemPrice := Round2(it.PackagePrice)
-			if len(items) == 1 && itemPrice <= 0 {
+			if len(items) == 1 && itemPrice <= 0 && productsTotal <= 0 {
 				itemPrice = totalPrice
 			}
 
@@ -163,13 +168,16 @@ func (s *Service) CreatePackageSale(ctx context.Context, tenantID, actorUserID u
 			descParts = append(descParts, part)
 		}
 
-		// 2. Insert one unified receivable covering the entire package/bundle.
+		// 2. Insert one unified receivable covering the entire package/bundle + any included products.
+		if prodDesc := FormatProductItemsDescription(cleanProducts); prodDesc != "" {
+			descParts = append(descParts, prodDesc)
+		}
 		desc := strings.Join(descParts, " + ")
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO receivables (tenant_id, customer_id, package_id, bundle_id, description, total_amount, paid_amount, status)
-			VALUES ($1, $2, $3, $4, $5, $6, 0, 'open')
+			INSERT INTO receivables (tenant_id, customer_id, package_id, bundle_id, description, total_amount, paid_amount, status, product_items)
+			VALUES ($1, $2, $3, $4, $5, $6, 0, 'open', $7::jsonb)
 			RETURNING id
-		`, tenantID, in.CustomerID, createdPkgIDs[0], bundlePtr, desc, totalPrice).Scan(&receivableID); err != nil {
+		`, tenantID, in.CustomerID, createdPkgIDs[0], bundlePtr, desc, totalPrice, productsJSON).Scan(&receivableID); err != nil {
 			return fmt.Errorf("insert receivable: %w", err)
 		}
 
@@ -782,17 +790,18 @@ func (s *Service) SettleCancelPackage(ctx context.Context, tenantID, actorUserID
 func (s *Service) GetReceivable(ctx context.Context, tenantID, receivableID uuid.UUID) (*ReceivableDTO, error) {
 	var dto ReceivableDTO
 	err := s.db.WithTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var rawProducts []byte
 		err := tx.QueryRow(ctx, `
 			SELECT r.id, r.customer_id, c.full_name, r.package_id, r.bundle_id, r.appointment_id,
 			       r.description, r.total_amount::float8, r.paid_amount::float8, r.refunded_amount::float8,
-			       r.status, r.created_at
+			       r.status, r.created_at, COALESCE(r.product_items, '[]'::jsonb)
 			FROM receivables r
 			JOIN customers c ON c.id = r.customer_id
 			WHERE r.id = $1 AND r.tenant_id = $2
 		`, receivableID, tenantID).Scan(
 			&dto.ID, &dto.CustomerID, &dto.CustomerName, &dto.PackageID, &dto.BundleID, &dto.AppointmentID,
 			&dto.Description, &dto.TotalAmount, &dto.PaidAmount, &dto.RefundedAmount,
-			&dto.Status, &dto.CreatedAt,
+			&dto.Status, &dto.CreatedAt, &rawProducts,
 		)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: receivable not found", ErrNotFound)
@@ -800,6 +809,7 @@ func (s *Service) GetReceivable(ctx context.Context, tenantID, receivableID uuid
 		if err != nil {
 			return err
 		}
+		dto.ProductItems = UnmarshalProductItems(rawProducts)
 		dto.RemainingBalance = Round2(mathMaxZero(dto.TotalAmount - (dto.PaidAmount - dto.RefundedAmount)))
 
 		insts, err := loadInstallmentsTx(ctx, tx, tenantID, receivableID)
@@ -858,7 +868,7 @@ func (s *Service) ListReceivablesPaged(ctx context.Context, tenantID uuid.UUID, 
 		query := fmt.Sprintf(`
 			SELECT r.id, r.customer_id, c.full_name, r.package_id, r.bundle_id, r.appointment_id,
 			       r.description, r.total_amount::float8, r.paid_amount::float8, r.refunded_amount::float8,
-			       r.status, r.created_at
+			       r.status, r.created_at, COALESCE(r.product_items, '[]'::jsonb)
 			FROM receivables r
 			JOIN customers c ON c.id = r.customer_id
 			WHERE %s
@@ -872,14 +882,16 @@ func (s *Service) ListReceivablesPaged(ctx context.Context, tenantID uuid.UUID, 
 		}
 		for rows.Next() {
 			var d ReceivableDTO
+			var rawProducts []byte
 			if err := rows.Scan(
 				&d.ID, &d.CustomerID, &d.CustomerName, &d.PackageID, &d.BundleID, &d.AppointmentID,
 				&d.Description, &d.TotalAmount, &d.PaidAmount, &d.RefundedAmount,
-				&d.Status, &d.CreatedAt,
+				&d.Status, &d.CreatedAt, &rawProducts,
 			); err != nil {
 				rows.Close()
 				return err
 			}
+			d.ProductItems = UnmarshalProductItems(rawProducts)
 			d.RemainingBalance = Round2(mathMaxZero(d.TotalAmount - (d.PaidAmount - d.RefundedAmount)))
 			items = append(items, d)
 		}
@@ -1116,8 +1128,9 @@ func (s *Service) GetCustomerLedger(ctx context.Context, tenantID, customerID uu
 
 		// Load receivables.
 		rows, err := tx.Query(ctx, `
-			SELECT id, package_id, appointment_id, description,
-			       total_amount::float8, paid_amount::float8, refunded_amount::float8, status, created_at
+			SELECT id, package_id, bundle_id, appointment_id, description,
+			       total_amount::float8, paid_amount::float8, refunded_amount::float8, status, created_at,
+			       COALESCE(product_items, '[]'::jsonb)
 			FROM receivables
 			WHERE tenant_id = $1 AND customer_id = $2
 			ORDER BY created_at DESC
@@ -1127,15 +1140,17 @@ func (s *Service) GetCustomerLedger(ctx context.Context, tenantID, customerID uu
 		}
 		for rows.Next() {
 			var r ReceivableDTO
+			var rawProducts []byte
 			r.CustomerID = customerID
 			r.CustomerName = ledger.CustomerName
 			if err := rows.Scan(
-				&r.ID, &r.PackageID, &r.AppointmentID, &r.Description,
-				&r.TotalAmount, &r.PaidAmount, &r.RefundedAmount, &r.Status, &r.CreatedAt,
+				&r.ID, &r.PackageID, &r.BundleID, &r.AppointmentID, &r.Description,
+				&r.TotalAmount, &r.PaidAmount, &r.RefundedAmount, &r.Status, &r.CreatedAt, &rawProducts,
 			); err != nil {
 				rows.Close()
 				return err
 			}
+			r.ProductItems = UnmarshalProductItems(rawProducts)
 			r.RemainingBalance = Round2(mathMaxZero(r.TotalAmount - (r.PaidAmount - r.RefundedAmount)))
 			ledger.TotalDebt = Round2(ledger.TotalDebt + r.TotalAmount)
 			ledger.TotalPaid = Round2(ledger.TotalPaid + r.PaidAmount)

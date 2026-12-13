@@ -375,17 +375,22 @@ func (h *Handler) rebalanceReceivableAfterChangeTx(
 		recTotal    float64
 		recPaid     float64
 		recRefunded float64
+		rawProducts []byte
 	)
 	if err := tx.QueryRow(ctx, `
-		SELECT total_amount::float8, paid_amount::float8, refunded_amount::float8
+		SELECT total_amount::float8, paid_amount::float8, refunded_amount::float8, COALESCE(product_items, '[]'::jsonb)
 		FROM receivables
 		WHERE id = $1 AND tenant_id = $2
 		FOR UPDATE
-	`, recID, tenantID).Scan(&recTotal, &recPaid, &recRefunded); err != nil {
+	`, recID, tenantID).Scan(&recTotal, &recPaid, &recRefunded, &rawProducts); err != nil {
 		return err
 	}
 
-	targetTotal = finance.Round2(math.Max(0, targetTotal))
+	prodItems, prodTotal := finance.NormalizeProductItems(finance.UnmarshalProductItems(rawProducts))
+	if prodDesc := finance.FormatProductItemsDescription(prodItems); prodDesc != "" && desc != "" {
+		desc = desc + " + " + prodDesc
+	}
+	targetTotal = finance.Round2(math.Max(0, targetTotal) + prodTotal)
 	netPaid := finance.Round2(math.Max(0, recPaid-recRefunded))
 
 	// If price didn't change, only refresh description & bundle_id.

@@ -267,6 +267,31 @@ document.addEventListener('DOMContentLoaded', () => {
     const row = addSaleItemRow(6, 0);
     row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
+  $('#add-sale-product-btn')?.addEventListener('click', () => {
+    const row = addSaleProductRow();
+    if (row) row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $('#sale-products-list')?.addEventListener('change', (e) => {
+    const row = e.target.closest('[data-prod-row]');
+    if (row && e.target.matches('[data-prod-field="select"]')) {
+      syncProductSaleRowUI(row);
+      if (e.target.value === MANUAL_OPTION) {
+        row.querySelector('[data-prod-field="manual"]')?.focus();
+      }
+      updateSalePreview();
+    }
+  });
+  $('#sale-products-list')?.addEventListener('input', (e) => {
+    if (e.target.matches('[data-prod-field="qty"], [data-prod-field="price"]')) {
+      updateSalePreview();
+    }
+  });
+  $('#sale-products-list')?.addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-prod-remove]');
+    if (!rmBtn) return;
+    rmBtn.closest('[data-prod-row]')?.remove();
+    refreshSaleProductsChrome();
+  });
 
   $('#sale-items-list').addEventListener('change', (e) => {
     const row = e.target.closest('[data-sale-item]');
@@ -411,7 +436,41 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      const totalPrice = Math.round(resolvedItems.reduce((acc, it) => acc + it.package_price, 0) * 100) / 100;
+      const resolvedProducts = [];
+      const saleProdRows = Array.from(document.querySelectorAll('#sale-products-list [data-prod-row]'));
+      for (const pr of saleProdRows) {
+        const selVal = pr.querySelector('[data-prod-field="select"]')?.value;
+        const qty = Math.max(1, Math.round(Number(pr.querySelector('[data-prod-field="qty"]')?.value || 1)));
+        const unitPrice = Math.max(0, Math.round(Number(pr.querySelector('[data-prod-field="price"]')?.value || 0) * 100) / 100);
+        let prodName = '';
+        if (selVal === MANUAL_OPTION) {
+          prodName = String(pr.querySelector('[data-prod-field="manual"]')?.value || '').trim();
+          if (!prodName) throw new Error('Pakete eklenen ürün için ürün adı yazmalısınız.');
+          try {
+            const savedProd = await api('/api/v1/products', {
+              method: 'POST',
+              body: JSON.stringify({ name: prodName, default_price: unitPrice }),
+            });
+            if (savedProd && savedProd.id && !state.products.some((p) => p.id === savedProd.id)) {
+              state.products.push(savedProd);
+            }
+          } catch (_) {}
+        } else {
+          const found = state.products.find((p) => p.id === selVal);
+          prodName = found ? found.name : '';
+          if (!prodName) throw new Error('Lütfen geçerli bir ürün seçin.');
+        }
+        resolvedProducts.push({
+          name: prodName,
+          qty,
+          unit_price: unitPrice,
+          total_price: Math.round(qty * unitPrice * 100) / 100,
+        });
+      }
+
+      const servicesTotal = resolvedItems.reduce((acc, it) => acc + it.package_price, 0);
+      const productsTotal = resolvedProducts.reduce((acc, it) => acc + it.total_price, 0);
+      const totalPrice = Math.round((servicesTotal + productsTotal) * 100) / 100;
       if (totalPrice > 0 && down > totalPrice + 0.001) {
         throw new Error('Peşinat toplam paket ücretinden fazla olamaz.');
       }
@@ -430,6 +489,7 @@ document.addEventListener('DOMContentLoaded', () => {
           body: JSON.stringify({
             customer_id: state.selectedCustomerId,
             items: resolvedItems,
+            product_items: resolvedProducts,
             package_price: totalPrice,
             down_payment: down,
             installment_count: instCount,

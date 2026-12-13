@@ -193,7 +193,7 @@
     return base ? `${base} — ${sub}` : sub;
   }
 
-  function buildCustomerServiceSummary(custPkgs, svcMap) {
+  function buildCustomerServiceSummary(custPkgs, svcMap, scopedRecs) {
     const activePkgs = (custPkgs || []).filter((p) => p && p.status !== 'cancelled_settled' && p.status !== 'transferred');
     const selected = [];
     const addSelected = (val) => {
@@ -245,6 +245,30 @@
       });
     }
 
+    const seenProdLines = new Set();
+    for (const r of (scopedRecs || [])) {
+      if (!r || r.status === 'cancelled' || !Array.isArray(r.product_items)) continue;
+      for (const pr of r.product_items) {
+        const nm = String((pr && pr.name) || '').trim();
+        if (!nm) continue;
+        const qty = Number(pr.qty || 1);
+        const prPrice = Number(pr.total_price || 0);
+        const label = qty > 1 ? `Ürün: ${nm} × ${qty}` : `Ürün: ${nm}`;
+        const line = prPrice > 0 ? `${label} (${fmtMoney(prPrice)} TL)` : label;
+        const key = `${r.id || ''}:${line}`;
+        if (seenProdLines.has(key)) continue;
+        seenProdLines.add(key);
+        items.push({
+          package_id: '',
+          service_name: label,
+          zones: [],
+          total_sessions: 0,
+          package_price: prPrice,
+          line,
+        });
+      }
+    }
+
     const detailsText = items.map((it) => it.line).join('\n');
     return { items, selected, detailsText };
   }
@@ -290,7 +314,10 @@
     const p = existingPayload && typeof existingPayload === 'object' ? JSON.parse(JSON.stringify(existingPayload)) : {};
     const svcMap = Object.fromEntries((services || []).map((s) => [s.id, s.name]));
     const custPkgs = (packages || []).filter((pkg) => pkg.customer_id === customer.id);
-    const summary = buildCustomerServiceSummary(custPkgs, svcMap);
+    const custRecsForSummary = Array.isArray(receivables)
+      ? receivables.filter((r) => r.customer_id === customer.id && r.status !== 'cancelled')
+      : [];
+    const summary = buildCustomerServiceSummary(custPkgs, svcMap, custRecsForSummary);
 
     let changed = false;
     const prevDetails = String(p.service_details || '').trim();
@@ -368,7 +395,7 @@
     const custPkgs = (packages || []).filter((p) => p.customer_id === customer.id);
     const custRecs = (receivables || []).filter((r) => r.customer_id === customer.id && r.status !== 'cancelled');
     const sortedSessions = (sessions || []).slice().sort((a, b) => String(a.performed_at || '').localeCompare(String(b.performed_at || '')));
-    const svcSummary = buildCustomerServiceSummary(custPkgs, svcMap);
+    const svcSummary = buildCustomerServiceSummary(custPkgs, svcMap, custRecs);
 
     if (formType === 'installment_contract') {
       const fin = buildContractFinancials(custPkgs, custRecs);
