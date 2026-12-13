@@ -1141,6 +1141,18 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (err) {
         showToast(err.message, 'error');
       }
+    } else if (action === 'delete-product-sale') {
+      if (!window.confirm('Bu ürün satışını ve bağlı ödeme/taksit kayıtlarını silmek istediğinize emin misiniz?')) return;
+      try {
+        await api(`/api/v1/finance/receivables/${el.dataset.recId}`, { method: 'DELETE' });
+        await loadAllData();
+        if (state.selectedCustomerId) {
+          await renderCustomerDetail(state.selectedCustomerId);
+        }
+        showToast('Ürün satışı silindi.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     } else if (action === 'delete-installment') {
       if (!window.confirm('Bu taksit kaydını kalıcı olarak silmek istediğinize emin misiniz?')) return;
       try {

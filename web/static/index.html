@@ -200,26 +200,39 @@
             <div id="detail-packages-list" class="stack-list"></div>
           </div>
 
-          <!-- Right: Installments & Payments -->
-          <div class="card">
-            <div class="card-header">
-              <div class="pill-row">
-                <input type="checkbox" class="bulk-cb" data-bulk-all="detail-installments" title="Tüm taksitleri seç" />
-                <h3>Taksitler & Ödemeler</h3>
+          <!-- Right: Product Sales card above Installments & Payments card -->
+          <div style="display:flex;flex-direction:column;gap:18px;">
+            <div class="card">
+              <div class="card-header">
+                <div class="pill-row">
+                  <input type="checkbox" class="bulk-cb" data-bulk-all="detail-products" title="Tüm ürün satışlarını seç" />
+                  <h3>Ürün Satışları</h3>
+                </div>
+                <div class="pill-row">
+                  <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-products">Seçilenleri Sil (0)</button>
+                  <button id="open-product-sale-btn" class="btn xs accent" type="button">+ Ürün Sat</button>
+                </div>
               </div>
-              <div class="pill-row">
-                <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-installments">Seçilenleri Sil (0)</button>
-                <button id="open-product-sale-btn" class="btn xs accent" type="button">+ Ürün Sat</button>
-              </div>
+              <div id="detail-products-list" class="stack-list"></div>
             </div>
-            <div id="detail-installments-list" class="stack-list"></div>
-            <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-                <span class="muted small" style="font-weight:600;">Ödeme Geçmişi, Makbuzlar & Dekontlar</span>
-                <button type="button" id="print-combined-makbuz-btn" class="btn xs ghost hidden">Toplam Makbuz (3× A4)</button>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="pill-row">
+                  <input type="checkbox" class="bulk-cb" data-bulk-all="detail-installments" title="Tüm taksitleri seç" />
+                  <h3>Taksitler & Ödemeler</h3>
+                </div>
+                <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="detail-installments">Seçilenleri Sil (0)</button>
               </div>
-              <div id="detail-payments-list" class="stack-list"></div>
-              <input id="attach-receipt-input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" class="hidden" />
+              <div id="detail-installments-list" class="stack-list"></div>
+              <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                  <span class="muted small" style="font-weight:600;">Ödeme Geçmişi, Makbuzlar & Dekontlar</span>
+                  <button type="button" id="print-combined-makbuz-btn" class="btn xs ghost hidden">Toplam Makbuz (3× A4)</button>
+                </div>
+                <div id="detail-payments-list" class="stack-list"></div>
+                <input id="attach-receipt-input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" class="hidden" />
+              </div>
             </div>
           </div>
         </div>

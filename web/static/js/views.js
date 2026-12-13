@@ -237,6 +237,44 @@ async function renderCustomerDetail(customerId) {
       }).join('')
     : `<div class="muted small">${archivedPkgs.length > 0 ? 'Aktif paket yok. Tamamlanan paketler aşağıdaki Arşiv bölümünde yer alır.' : 'Bu müşteriye henüz paket tanımlanmamış. "+ Paket & Taksit Ekle" ile başlayın.'}</div>`;
 
+  // Product sales list (separate card right above Installments & Payments)
+  const prodSalesBox = $('#detail-products-list');
+  if (prodSalesBox) {
+    const prodSales = state.receivables
+      .filter((r) => r.customer_id === customerId && !r.package_id && !r.bundle_id && r.status !== 'cancelled')
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    prodSalesBox.innerHTML = prodSales.length
+      ? prodSales.map((r) => {
+          const dt = r.created_at ? new Date(r.created_at).toLocaleDateString('tr-TR') : '';
+          const rem = Math.max(0, Number(r.remaining_balance ?? (Number(r.total_amount || 0) - (Number(r.paid_amount || 0) - Number(r.refunded_amount || 0)))));
+          const paid = Math.max(0, Number(r.paid_amount || 0) - Number(r.refunded_amount || 0));
+          const isPaid = rem <= 0.005;
+          const badge = isPaid
+            ? '<span class="badge paid">Ödendi</span>'
+            : `<span class="badge pending">Kalan ${formatMoney(rem)}</span>`;
+          const latestTx = state.customerTransactions.find((t) => t.receivable_id === r.id && t.tx_type !== 'refund');
+          const cleanTitle = String(r.description || 'Ürün Satışı').replace(/^Ürün:\s*/i, '');
+          return `
+            <div class="inst-row ${isPaid ? 'paid' : ''}">
+              <div class="row-check-wrap">
+                <input type="checkbox" class="bulk-cb" data-bulk-item="detail-products" value="${escapeHTML(r.id)}" />
+                <div>
+                  <strong>${escapeHTML(cleanTitle)}</strong>
+                  <div class="muted small">${dt ? escapeHTML(dt) + ' • ' : ''}Toplam ${formatMoney(r.total_amount || 0)}${!isPaid && paid > 0 ? ` • ${formatMoney(paid)} ödendi` : ''}</div>
+                </div>
+              </div>
+              <div class="pill-row">
+                <strong>${formatMoney(r.total_amount || 0)}</strong>
+                ${badge}
+                ${!isPaid ? `<button type="button" class="btn xs primary" data-action="open-pay" data-rec-id="${escapeHTML(r.id)}" data-amount="${rem}" data-rec-rem="${rem}" data-label="${escapeHTML(r.description || 'Ürün Satışı')}">Ödeme Al</button>` : ''}
+                ${latestTx ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(latestTx.id)}">Makbuz</button>` : ''}
+                <button type="button" class="btn xs danger-outline" data-action="delete-product-sale" data-rec-id="${escapeHTML(r.id)}">Sil</button>
+              </div>
+            </div>`;
+        }).join('')
+      : '<div class="muted small">Bu müşteriye kayıtlı ürün satışı yok. "+ Ürün Sat" ile peşin veya taksitli ürün satabilirsiniz.</div>';
+  }
+
   // Installments list
   const instBox = $('#detail-installments-list');
   instBox.innerHTML = custInsts.length
@@ -392,7 +430,7 @@ async function renderCustomerDetail(customerId) {
     archCard.classList.add('hidden');
     $('#detail-archive-list').innerHTML = '';
   }
-  ['detail-packages', 'detail-installments', 'detail-forms', 'detail-sessions'].forEach(syncBulkGroupUI);
+  ['detail-packages', 'detail-products', 'detail-installments', 'detail-forms', 'detail-sessions'].forEach(syncBulkGroupUI);
 }
 
 function renderInstallmentsTab() {
@@ -607,6 +645,7 @@ async function runBulkDelete(group) {
     'archive-customers': 'arşivlenmiş müşteriyi (tüm kayıtlarıyla birlikte)',
     'archive-packages': 'arşivlenmiş paketi',
     'detail-packages': 'seans paketini (ve bağlı taksitlerini)',
+    'detail-products': 'ürün satışını (ve bağlı ödemelerini)',
     installments: 'taksit kaydını',
     'detail-installments': 'taksit kaydını',
     'detail-forms': 'form / sözleşmeyi',
@@ -624,6 +663,8 @@ async function runBulkDelete(group) {
         await api(`/api/v1/customers/${raw}`, { method: 'DELETE' });
       } else if (group === 'archive-packages' || group === 'detail-packages') {
         await api(`/api/v1/packages/${raw}`, { method: 'DELETE' });
+      } else if (group === 'detail-products') {
+        await api(`/api/v1/finance/receivables/${raw}`, { method: 'DELETE' });
       } else if (group === 'installments' || group === 'detail-installments') {
         const url = raw.startsWith('inst:')
           ? `/api/v1/finance/installments/${raw.slice(5)}`
