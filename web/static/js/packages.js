@@ -595,6 +595,67 @@ function renderEditPkgSubTypes(serviceId, selectedVal) {
   renderSubTypeSelect($('#edit-pkg-subtype-wrap'), $('#edit-pkg-subtype'), $('#edit-pkg-subtype-custom'), serviceId, selectedVal);
 }
 
+function addPrefilledProductRowInto(containerSelector, prefill) {
+  const list = $(containerSelector);
+  if (!list) return null;
+  const idx = list.querySelectorAll('[data-prod-row]').length + 1;
+  const wrap = document.createElement('div');
+  wrap.innerHTML = buildProductSaleRowHTML(idx);
+  const rowEl = wrap.firstElementChild;
+  list.appendChild(rowEl);
+
+  const sel = rowEl.querySelector('[data-prod-field="select"]');
+  const manualInput = rowEl.querySelector('[data-prod-field="manual"]');
+  const qtyInput = rowEl.querySelector('[data-prod-field="qty"]');
+  const priceInput = rowEl.querySelector('[data-prod-field="price"]');
+
+  if (prefill && prefill.name) {
+    const targetName = String(prefill.name).trim().toLocaleLowerCase('tr-TR');
+    const matched = state.products.find((p) => String(p.name || '').trim().toLocaleLowerCase('tr-TR') === targetName);
+    if (matched && sel) {
+      sel.value = matched.id;
+    } else if (sel) {
+      sel.value = MANUAL_OPTION;
+    }
+    syncProductSaleRowUI(rowEl);
+    if (!matched && manualInput) {
+      manualInput.value = prefill.name;
+    }
+    if (qtyInput) qtyInput.value = String(Math.max(1, Number(prefill.qty || 1)));
+    if (priceInput) priceInput.value = Number(prefill.unit_price || 0).toFixed(2);
+  } else {
+    syncProductSaleRowUI(rowEl);
+  }
+
+  const rm = rowEl.querySelector('[data-prod-remove]');
+  if (rm) rm.classList.remove('hidden');
+  return rowEl;
+}
+
+function refreshEditPkgProductsChrome() {
+  const rows = Array.from(document.querySelectorAll('#edit-pkg-products-list [data-prod-row]'));
+  let prodSum = 0;
+  rows.forEach((row, i) => {
+    const lbl = row.querySelector('[data-prod-idx]');
+    if (lbl) lbl.textContent = `${i + 1}. Ürün`;
+    const rm = row.querySelector('[data-prod-remove]');
+    if (rm) rm.classList.remove('hidden');
+    const qty = Math.max(1, Number(row.querySelector('[data-prod-field="qty"]')?.value || 1));
+    const unit = Math.max(0, Number(row.querySelector('[data-prod-field="price"]')?.value || 0));
+    prodSum += qty * unit;
+  });
+  const noteEl = $('#edit-pkg-total-note');
+  if (noteEl) {
+    const svcPrice = Math.max(0, Number($('#edit-pkg-price')?.value || 0));
+    if (rows.length > 0) {
+      const grand = Math.round((svcPrice + prodSum) * 100) / 100;
+      noteEl.textContent = `Hizmet: ${formatMoney(svcPrice)} + Ürünler: ${formatMoney(prodSum)} = Toplam: ${formatMoney(grand)} (taksitler otomatik güncellenir).`;
+    } else {
+      noteEl.textContent = 'Paket fiyatı veya ürünler değiştiğinde kalan ödenmemiş taksit tutarları otomatik güncellenir.';
+    }
+  }
+}
+
 function openEditPackageModal(pkgId) {
   const pkg = state.packages.find((p) => p.id === pkgId);
   if (!pkg) return;
@@ -610,6 +671,17 @@ function openEditPackageModal(pkgId) {
   $('#edit-pkg-price').value = Number(pkg.package_price || 0);
   renderEditPkgSubTypes(pkg.service_id, pkg.sub_type || '');
   renderEditPkgZones(pkg.service_id, pkg.zone_names || []);
+
+  const prodList = $('#edit-pkg-products-list');
+  if (prodList) {
+    prodList.innerHTML = '';
+    const linkedRec = state.receivables.find(
+      (r) => r.status !== 'cancelled' && (r.package_id === pkg.id || (pkg.bundle_id && r.bundle_id === pkg.bundle_id))
+    );
+    const existingProds = linkedRec && Array.isArray(linkedRec.product_items) ? linkedRec.product_items : [];
+    existingProds.forEach((pr) => addPrefilledProductRowInto('#edit-pkg-products-list', pr));
+    refreshEditPkgProductsChrome();
+  }
   $('#edit-package-modal').classList.remove('hidden');
 }
 
@@ -719,6 +791,16 @@ function refreshEditBundleChrome() {
     if (rmBtn) rmBtn.classList.toggle('hidden', rows.length <= 1);
     total += Math.max(0, Number(row.querySelector('[data-eb-field="price"]')?.value || 0));
   });
+  const prodRows = Array.from(document.querySelectorAll('#edit-bundle-products-list [data-prod-row]'));
+  prodRows.forEach((pr, idx) => {
+    const lbl = pr.querySelector('[data-prod-idx]');
+    if (lbl) lbl.textContent = `${idx + 1}. Ürün`;
+    const rm = pr.querySelector('[data-prod-remove]');
+    if (rm) rm.classList.remove('hidden');
+    const qty = Math.max(1, Number(pr.querySelector('[data-prod-field="qty"]')?.value || 1));
+    const unit = Math.max(0, Number(pr.querySelector('[data-prod-field="price"]')?.value || 0));
+    total += qty * unit;
+  });
   $('#edit-bundle-total-display').textContent = formatMoney(Math.round(total * 100) / 100);
 }
 
@@ -742,6 +824,13 @@ function openEditBundleModal(bundleId) {
   $('#edit-bundle-id').value = bundleId;
   $('#edit-bundle-items-list').innerHTML = '';
   pkgs.forEach((p) => addEditBundleRow(p));
+  const prodList = $('#edit-bundle-products-list');
+  if (prodList) {
+    prodList.innerHTML = '';
+    const linkedRec = state.receivables.find((r) => r.status !== 'cancelled' && r.bundle_id === bundleId);
+    const existingProds = linkedRec && Array.isArray(linkedRec.product_items) ? linkedRec.product_items : [];
+    existingProds.forEach((pr) => addPrefilledProductRowInto('#edit-bundle-products-list', pr));
+  }
   refreshEditBundleChrome();
   $('#edit-bundle-modal').classList.remove('hidden');
 }

@@ -1685,6 +1685,7 @@ func (h *Handler) DeletePackage(w http.ResponseWriter, r *http.Request) {
 				if err := h.rebalanceReceivableAfterChangeTx(
 					r.Context(), tx, claims.TenantID, claims.UserID, custID,
 					recID, bundleID, newDesc, newTotal, "Paketten hizmet çıkarılması iadesi",
+					false, nil,
 				); err != nil {
 					return err
 				}

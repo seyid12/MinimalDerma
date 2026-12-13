@@ -30,7 +30,9 @@ type updateBundleItemRequest struct {
 }
 
 type updateBundleRequest struct {
-	Items []updateBundleItemRequest `json:"items"`
+	Items           []updateBundleItemRequest `json:"items"`
+	HasProductItems bool                      `json:"has_product_items,omitempty"`
+	ProductItems    []finance.ProductSaleItem `json:"product_items,omitempty"`
 }
 
 // UpdateBundle handles PUT /api/v1/packages/bundles/{bundleId}.
@@ -247,27 +249,36 @@ func (h *Handler) UpdateBundle(w http.ResponseWriter, r *http.Request) {
 			if err := h.rebalanceReceivableAfterChangeTx(
 				r.Context(), tx, claims.TenantID, claims.UserID, customerID,
 				recID, &bundleID, desc, targetTotal, "Paketten hizmet çıkarılması / güncelleme iadesi",
+				req.HasProductItems, req.ProductItems,
 			); err != nil {
 				return err
 			}
-		} else if errors.Is(recErr, pgx.ErrNoRows) && targetTotal > 0 {
-			if desc == "" {
-				desc = "Hizmet Paketi"
-			}
-			var newRecID uuid.UUID
-			if err := tx.QueryRow(r.Context(), `
-				INSERT INTO receivables (tenant_id, customer_id, package_id, bundle_id, description, total_amount, paid_amount, status)
-				VALUES ($1, $2, $3, $4, $5, $6, 0, 'open')
-				RETURNING id
-			`, claims.TenantID, customerID, keptIDs[0], bundleID, desc, targetTotal).Scan(&newRecID); err != nil {
-				return err
-			}
-			due := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
-			if _, err := tx.Exec(r.Context(), `
-				INSERT INTO installments (tenant_id, receivable_id, installment_no, due_date, amount, paid_amount, status)
-				VALUES ($1, $2, 1, $3::date, $4, 0, 'pending')
-			`, claims.TenantID, newRecID, due, targetTotal); err != nil {
-				return err
+		} else if errors.Is(recErr, pgx.ErrNoRows) {
+			cleanProds, prodTotal := finance.NormalizeProductItems(req.ProductItems)
+			grandTotal := finance.Round2(targetTotal + prodTotal)
+			if grandTotal > 0 {
+				if desc == "" {
+					desc = "Hizmet Paketi"
+				}
+				if prodDesc := finance.FormatProductItemsDescription(cleanProds); prodDesc != "" {
+					desc = desc + " + " + prodDesc
+				}
+				prodsJSON, _ := json.Marshal(cleanProds)
+				var newRecID uuid.UUID
+				if err := tx.QueryRow(r.Context(), `
+					INSERT INTO receivables (tenant_id, customer_id, package_id, bundle_id, description, total_amount, paid_amount, status, product_items)
+					VALUES ($1, $2, $3, $4, $5, $6, 0, 'open', $7::jsonb)
+					RETURNING id
+				`, claims.TenantID, customerID, keptIDs[0], bundleID, desc, grandTotal, prodsJSON).Scan(&newRecID); err != nil {
+					return err
+				}
+				due := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
+				if _, err := tx.Exec(r.Context(), `
+					INSERT INTO installments (tenant_id, receivable_id, installment_no, due_date, amount, paid_amount, status)
+					VALUES ($1, $2, 1, $3::date, $4, 0, 'pending')
+				`, claims.TenantID, newRecID, due, grandTotal); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -370,6 +381,8 @@ func (h *Handler) rebalanceReceivableAfterChangeTx(
 	desc string,
 	targetTotal float64,
 	refundNote string,
+	hasProductItems bool,
+	newProductItems []finance.ProductSaleItem,
 ) error {
 	var (
 		recTotal    float64
@@ -386,23 +399,34 @@ func (h *Handler) rebalanceReceivableAfterChangeTx(
 		return err
 	}
 
-	prodItems, prodTotal := finance.NormalizeProductItems(finance.UnmarshalProductItems(rawProducts))
+	var prodItems []finance.ProductSaleItem
+	var prodTotal float64
+	if hasProductItems {
+		prodItems, prodTotal = finance.NormalizeProductItems(newProductItems)
+		rawProducts, _ = json.Marshal(prodItems)
+	} else {
+		prodItems, prodTotal = finance.NormalizeProductItems(finance.UnmarshalProductItems(rawProducts))
+	}
+	if len(rawProducts) == 0 {
+		rawProducts = []byte("[]")
+	}
 	if prodDesc := finance.FormatProductItemsDescription(prodItems); prodDesc != "" && desc != "" {
 		desc = desc + " + " + prodDesc
 	}
 	targetTotal = finance.Round2(math.Max(0, targetTotal) + prodTotal)
 	netPaid := finance.Round2(math.Max(0, recPaid-recRefunded))
 
-	// If price didn't change, only refresh description & bundle_id.
+	// If price didn't change, still refresh description, bundle_id, and product_items.
 	if math.Abs(targetTotal-recTotal) <= 0.001 {
-		if desc != "" || bundleID != nil {
+		if desc != "" || bundleID != nil || hasProductItems {
 			_, err := tx.Exec(ctx, `
 				UPDATE receivables
 				SET description = CASE WHEN $1 <> '' THEN $1 ELSE description END,
 				    bundle_id = COALESCE($2, bundle_id),
+				    product_items = $3::jsonb,
 				    updated_at = NOW()
-				WHERE id = $3 AND tenant_id = $4
-			`, desc, bundleID, recID, tenantID)
+				WHERE id = $4 AND tenant_id = $5
+			`, desc, bundleID, rawProducts, recID, tenantID)
 			return err
 		}
 		return nil
@@ -443,9 +467,10 @@ func (h *Handler) rebalanceReceivableAfterChangeTx(
 				    status = 'cancelled',
 				    description = CASE WHEN $1 <> '' THEN $1 ELSE description END,
 				    bundle_id = COALESCE($2, bundle_id),
+				    product_items = $3::jsonb,
 				    updated_at = NOW()
-				WHERE id = $3 AND tenant_id = $4
-			`, desc, bundleID, recID, tenantID)
+				WHERE id = $4 AND tenant_id = $5
+			`, desc, bundleID, rawProducts, recID, tenantID)
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM payment_transactions WHERE receivable_id = $1 AND tenant_id = $2`, recID, tenantID); err != nil {
@@ -543,9 +568,10 @@ func (h *Handler) rebalanceReceivableAfterChangeTx(
 			    status = 'paid',
 			    bundle_id = COALESCE($3, bundle_id),
 			    description = CASE WHEN $4 <> '' THEN $4 ELSE description END,
+			    product_items = $5::jsonb,
 			    updated_at = NOW()
-			WHERE id = $5 AND tenant_id = $6
-		`, targetTotal, newRefunded, bundleID, desc, recID, tenantID)
+			WHERE id = $6 AND tenant_id = $7
+		`, targetTotal, newRefunded, bundleID, desc, rawProducts, recID, tenantID)
 		return err
 	}
 
@@ -619,8 +645,9 @@ func (h *Handler) rebalanceReceivableAfterChangeTx(
 		    status = $2,
 		    bundle_id = COALESCE($3, bundle_id),
 		    description = CASE WHEN $4 <> '' THEN $4 ELSE description END,
+		    product_items = $5::jsonb,
 		    updated_at = NOW()
-		WHERE id = $5 AND tenant_id = $6
-	`, targetTotal, recStatus, bundleID, desc, recID, tenantID)
+		WHERE id = $6 AND tenant_id = $7
+	`, targetTotal, recStatus, bundleID, desc, rawProducts, recID, tenantID)
 	return err
 }

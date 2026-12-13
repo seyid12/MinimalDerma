@@ -776,13 +776,15 @@ func (h *Handler) DeleteCustomerSession(w http.ResponseWriter, r *http.Request) 
 }
 
 type updatePackageRequest struct {
-	ServiceID         *uuid.UUID `json:"service_id,omitempty"`
-	SubType           *string    `json:"sub_type,omitempty"`
-	ZoneNames         []string   `json:"zone_names,omitempty"`
-	HasZoneNames      bool       `json:"has_zone_names,omitempty"`
-	TotalSessions     *int       `json:"total_sessions,omitempty"`
-	RemainingSessions *int       `json:"remaining_sessions,omitempty"`
-	PackagePrice      *float64   `json:"package_price,omitempty"`
+	ServiceID         *uuid.UUID                `json:"service_id,omitempty"`
+	SubType           *string                   `json:"sub_type,omitempty"`
+	ZoneNames         []string                  `json:"zone_names,omitempty"`
+	HasZoneNames      bool                      `json:"has_zone_names,omitempty"`
+	TotalSessions     *int                      `json:"total_sessions,omitempty"`
+	RemainingSessions *int                      `json:"remaining_sessions,omitempty"`
+	PackagePrice      *float64                  `json:"package_price,omitempty"`
+	HasProductItems   bool                      `json:"has_product_items,omitempty"`
+	ProductItems      []finance.ProductSaleItem `json:"product_items,omitempty"`
 }
 
 // summarizeBundleTx returns the combined description and total price of all active/completed packages in a bundle.
@@ -972,10 +974,11 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 			FOR UPDATE
 		`, pkgID, claims.TenantID, curBundleID).Scan(&recID)
 		if recErr == nil {
-			if req.PackagePrice != nil {
+			if req.PackagePrice != nil || req.HasProductItems {
 				if err := h.rebalanceReceivableAfterChangeTx(
 					r.Context(), tx, claims.TenantID, claims.UserID, updated.CustomerID,
 					recID, curBundleID, desc, targetTotal, "Paket ücreti güncelleme iadesi",
+					req.HasProductItems, req.ProductItems,
 				); err != nil {
 					return err
 				}
@@ -986,25 +989,32 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 					WHERE id = $2 AND tenant_id = $3
 				`, desc, recID, claims.TenantID)
 			}
-		} else if errors.Is(recErr, pgx.ErrNoRows) && req.PackagePrice != nil && targetTotal > 0 {
-			// Package previously had 0 TL (no receivable); create a new receivable + 1 installment.
-			if desc == "" {
-				desc = fmt.Sprintf("Paket (%d Seans)", curTotal)
-			}
-			var newRecID uuid.UUID
-			if err := tx.QueryRow(r.Context(), `
-				INSERT INTO receivables (tenant_id, customer_id, package_id, bundle_id, description, total_amount, paid_amount, status)
-				VALUES ($1, $2, $3, $4, $5, $6, 0, 'open')
-				RETURNING id
-			`, claims.TenantID, updated.CustomerID, pkgID, curBundleID, desc, finance.Round2(targetTotal)).Scan(&newRecID); err != nil {
-				return err
-			}
-			due := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
-			if _, err := tx.Exec(r.Context(), `
-				INSERT INTO installments (tenant_id, receivable_id, installment_no, due_date, amount, paid_amount, status)
-				VALUES ($1, $2, 1, $3::date, $4, 0, 'pending')
-			`, claims.TenantID, newRecID, due, finance.Round2(targetTotal)); err != nil {
-				return err
+		} else if errors.Is(recErr, pgx.ErrNoRows) && (req.PackagePrice != nil || req.HasProductItems) {
+			cleanProds, prodTotal := finance.NormalizeProductItems(req.ProductItems)
+			grandTotal := finance.Round2(targetTotal + prodTotal)
+			if grandTotal > 0 {
+				if desc == "" {
+					desc = fmt.Sprintf("Paket (%d Seans)", curTotal)
+				}
+				if prodDesc := finance.FormatProductItemsDescription(cleanProds); prodDesc != "" {
+					desc = desc + " + " + prodDesc
+				}
+				prodsJSON, _ := json.Marshal(cleanProds)
+				var newRecID uuid.UUID
+				if err := tx.QueryRow(r.Context(), `
+					INSERT INTO receivables (tenant_id, customer_id, package_id, bundle_id, description, total_amount, paid_amount, status, product_items)
+					VALUES ($1, $2, $3, $4, $5, $6, 0, 'open', $7::jsonb)
+					RETURNING id
+				`, claims.TenantID, updated.CustomerID, pkgID, curBundleID, desc, grandTotal, prodsJSON).Scan(&newRecID); err != nil {
+					return err
+				}
+				due := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
+				if _, err := tx.Exec(r.Context(), `
+					INSERT INTO installments (tenant_id, receivable_id, installment_no, due_date, amount, paid_amount, status)
+					VALUES ($1, $2, 1, $3::date, $4, 0, 'pending')
+				`, claims.TenantID, newRecID, due, grandTotal); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

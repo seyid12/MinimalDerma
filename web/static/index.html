@@ -751,7 +751,12 @@
             <input id="edit-pkg-price" type="number" min="0" step="0.01" required />
           </label>
         </div>
-        <div class="muted small">Paket fiyatı değiştiğinde kalan ödenmemiş taksit tutarları otomatik güncellenir.</div>
+        <div class="sale-items-head" style="margin-top:4px;">
+          <span class="small muted" style="font-weight:600;">Paket İçi Ürünler (Opsiyonel)</span>
+          <button type="button" id="add-edit-pkg-product-btn" class="btn xs ghost">+ Pakete Ürün Ekle</button>
+        </div>
+        <div id="edit-pkg-products-list" class="stack-list"></div>
+        <div id="edit-pkg-total-note" class="muted small">Paket fiyatı veya ürünler değiştiğinde kalan ödenmemiş taksit tutarları otomatik güncellenir.</div>
         <button class="btn primary full" type="submit">Değişiklikleri Kaydet</button>
       </form>
     </div>
@@ -771,6 +776,12 @@
           <button type="button" id="add-edit-bundle-item-btn" class="btn xs ghost">+ Hizmet Ekle</button>
         </div>
         <div id="edit-bundle-items-list" class="stack-list"></div>
+
+        <div class="sale-items-head" style="margin-top:6px;">
+          <span class="small muted" style="font-weight:600;">Paket İçi Ürünler (Opsiyonel)</span>
+          <button type="button" id="add-edit-bundle-product-btn" class="btn xs ghost">+ Pakete Ürün Ekle</button>
+        </div>
+        <div id="edit-bundle-products-list" class="stack-list"></div>
 
         <div class="sale-total-bar">
           <span class="small muted">Toplam Paket Ücreti</span>

@@ -843,6 +843,92 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshEditBundleChrome();
   });
 
+  const collectProductRows = async (containerSelector) => {
+    const resolved = [];
+    const prodRows = Array.from(document.querySelectorAll(`${containerSelector} [data-prod-row]`));
+    for (const pr of prodRows) {
+      const selVal = pr.querySelector('[data-prod-field="select"]')?.value;
+      const qty = Math.max(1, Math.round(Number(pr.querySelector('[data-prod-field="qty"]')?.value || 1)));
+      const unitPrice = Math.max(0, Math.round(Number(pr.querySelector('[data-prod-field="price"]')?.value || 0) * 100) / 100);
+      let prodName = '';
+      if (selVal === MANUAL_OPTION) {
+        prodName = String(pr.querySelector('[data-prod-field="manual"]')?.value || '').trim();
+        if (!prodName) throw new Error('Pakete eklenen ürün için ürün adı yazmalısınız.');
+        try {
+          const savedProd = await api('/api/v1/products', {
+            method: 'POST',
+            body: JSON.stringify({ name: prodName, default_price: unitPrice }),
+          });
+          if (savedProd && savedProd.id && !state.products.some((p) => p.id === savedProd.id)) {
+            state.products.push(savedProd);
+          }
+        } catch (_) {}
+      } else {
+        const found = state.products.find((p) => p.id === selVal);
+        prodName = found ? found.name : '';
+        if (!prodName) throw new Error('Lütfen geçerli bir ürün seçin.');
+      }
+      resolved.push({
+        name: prodName,
+        qty,
+        unit_price: unitPrice,
+        total_price: Math.round(qty * unitPrice * 100) / 100,
+      });
+    }
+    return resolved;
+  };
+
+  $('#add-edit-bundle-product-btn')?.addEventListener('click', () => {
+    const row = addPrefilledProductRowInto('#edit-bundle-products-list', null);
+    refreshEditBundleChrome();
+    if (row) row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $('#edit-bundle-products-list')?.addEventListener('change', (e) => {
+    const row = e.target.closest('[data-prod-row]');
+    if (row && e.target.matches('[data-prod-field="select"]')) {
+      syncProductSaleRowUI(row);
+      if (e.target.value === MANUAL_OPTION) row.querySelector('[data-prod-field="manual"]')?.focus();
+      refreshEditBundleChrome();
+    }
+  });
+  $('#edit-bundle-products-list')?.addEventListener('input', (e) => {
+    if (e.target.matches('[data-prod-field="qty"], [data-prod-field="price"]')) {
+      refreshEditBundleChrome();
+    }
+  });
+  $('#edit-bundle-products-list')?.addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-prod-remove]');
+    if (!rmBtn) return;
+    rmBtn.closest('[data-prod-row]')?.remove();
+    refreshEditBundleChrome();
+  });
+
+  $('#add-edit-pkg-product-btn')?.addEventListener('click', () => {
+    const row = addPrefilledProductRowInto('#edit-pkg-products-list', null);
+    refreshEditPkgProductsChrome();
+    if (row) row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $('#edit-pkg-products-list')?.addEventListener('change', (e) => {
+    const row = e.target.closest('[data-prod-row]');
+    if (row && e.target.matches('[data-prod-field="select"]')) {
+      syncProductSaleRowUI(row);
+      if (e.target.value === MANUAL_OPTION) row.querySelector('[data-prod-field="manual"]')?.focus();
+      refreshEditPkgProductsChrome();
+    }
+  });
+  $('#edit-pkg-products-list')?.addEventListener('input', (e) => {
+    if (e.target.matches('[data-prod-field="qty"], [data-prod-field="price"]')) {
+      refreshEditPkgProductsChrome();
+    }
+  });
+  $('#edit-pkg-products-list')?.addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-prod-remove]');
+    if (!rmBtn) return;
+    rmBtn.closest('[data-prod-row]')?.remove();
+    refreshEditPkgProductsChrome();
+  });
+  $('#edit-pkg-price')?.addEventListener('input', refreshEditPkgProductsChrome);
+
   $('#edit-bundle-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const bundleId = $('#edit-bundle-id').value;
@@ -894,9 +980,14 @@ document.addEventListener('DOMContentLoaded', () => {
         items.push(itemPayload);
       }
 
+      const resolvedProducts = await collectProductRows('#edit-bundle-products-list');
       await api(`/api/v1/packages/bundles/${bundleId}`, {
         method: 'PUT',
-        body: JSON.stringify({ items }),
+        body: JSON.stringify({
+          items,
+          has_product_items: true,
+          product_items: resolvedProducts,
+        }),
       });
       $('#edit-bundle-modal').classList.add('hidden');
       await loadAllData();
@@ -944,6 +1035,7 @@ document.addEventListener('DOMContentLoaded', () => {
         subTypeCustomVal: $('#edit-pkg-subtype-custom')?.value,
         hasZones: zones.length > 0,
       });
+      const resolvedProducts = await collectProductRows('#edit-pkg-products-list');
       await api(`/api/v1/packages/${pkgId}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -954,6 +1046,8 @@ document.addEventListener('DOMContentLoaded', () => {
           total_sessions: total,
           remaining_sessions: rem,
           package_price: Number($('#edit-pkg-price').value || 0),
+          has_product_items: true,
+          product_items: resolvedProducts,
         }),
       });
       $('#edit-package-modal').classList.add('hidden');
