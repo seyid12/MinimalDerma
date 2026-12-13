@@ -123,6 +123,21 @@
           <div class="search-group">
             <input id="cust-search" class="search-input" type="search" placeholder="Müşteri adı veya telefon ara..." />
             <button id="filter-overdue-btn" class="btn ghost" type="button">Geciken & Bugün</button>
+            <select id="cust-sort" class="toolbar-select" title="Sıralama">
+              <option value="priority">Sırala: Öncelik (Geciken → Yeni)</option>
+              <option value="name_asc">Sırala: İsim (A–Z)</option>
+              <option value="name_desc">Sırala: İsim (Z–A)</option>
+              <option value="debt_desc">Sırala: En Yüksek Borç</option>
+              <option value="overdue_days_desc">Sırala: En Çok Geciken Gün</option>
+              <option value="sessions_desc">Sırala: En Çok Kalan Seans</option>
+              <option value="newest">Sırala: En Yeni Kayıt</option>
+              <option value="oldest">Sırala: En Eski Kayıt</option>
+            </select>
+            <select id="cust-page-size" class="toolbar-select compact" title="Sayfa başına kayıt">
+              <option value="50">50 / sayfa</option>
+              <option value="100">100 / sayfa</option>
+              <option value="200">200 / sayfa</option>
+            </select>
           </div>
           <div class="pill-row">
             <button type="button" class="btn danger-outline hidden" data-bulk-delete="customers">Seçilenleri Sil (0)</button>

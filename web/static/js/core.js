@@ -25,6 +25,7 @@ const state = {
   pageSize: 50,
   summary: null,
   searchQuery: '',
+  customerSort: 'priority',
   onlyOverdueCustomers: false,
   customersPage: { items: [], total: 0, offset: 0 },
   installmentFilter: 'overdue', // overdue | open | paid
@@ -423,10 +424,32 @@ function renderPager(elId, group, total, offset, limit) {
   const to = Math.min(total, offset + limit);
   const prevOffset = Math.max(0, offset - limit);
   const nextOffset = offset + limit;
+
+  const pageNums = [];
+  if (totalPages <= 7) {
+    for (let p = 1; p <= totalPages; p++) pageNums.push(p);
+  } else {
+    const set = new Set([1, totalPages]);
+    for (let p = Math.max(1, page - 2); p <= Math.min(totalPages, page + 2); p++) set.add(p);
+    const sorted = Array.from(set).sort((a, b) => a - b);
+    for (let i = 0; i < sorted.length; i++) {
+      if (i > 0 && sorted[i] - sorted[i - 1] > 1) pageNums.push('…');
+      pageNums.push(sorted[i]);
+    }
+  }
+
+  const numsHTML = pageNums.map((item) => {
+    if (item === '…') return '<span class="pager-ellipsis">…</span>';
+    const isCur = item === page;
+    const itemOffset = (item - 1) * limit;
+    return `<button type="button" class="btn xs ${isCur ? 'primary active-page' : 'ghost'}" data-page-group="${escapeHTML(group)}" data-page-offset="${itemOffset}" ${isCur ? 'disabled' : ''}>${item}</button>`;
+  }).join('');
+
   el.innerHTML = `
     <span>${from}–${to} / <strong>${total}</strong> kayıt (Sayfa ${page} / ${totalPages})</span>
-    <div class="pill-row">
+    <div class="pill-row pager-controls">
       <button type="button" class="btn xs ghost" data-page-group="${escapeHTML(group)}" data-page-offset="${prevOffset}" ${offset <= 0 ? 'disabled' : ''}>← Önceki</button>
+      ${numsHTML}
       <button type="button" class="btn xs ghost" data-page-group="${escapeHTML(group)}" data-page-offset="${nextOffset}" ${nextOffset >= total ? 'disabled' : ''}>Sonraki →</button>
     </div>`;
   el.classList.remove('hidden');
@@ -446,6 +469,7 @@ async function loadCustomersPage() {
   const filter = state.onlyOverdueCustomers ? 'overdue' : 'active';
   const params = new URLSearchParams({
     filter,
+    sort: state.customerSort || 'priority',
     limit: String(state.pageSize),
     offset: String(state.customersPage.offset || 0),
   });

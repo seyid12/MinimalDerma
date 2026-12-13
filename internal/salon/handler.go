@@ -324,6 +324,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 	if filter == "" {
 		filter = "all"
 	}
+	sortParam := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("sort")))
 	limit, offset := parsePagination(r, 50, 5000)
 
 	items := make([]customerDTO, 0)
@@ -427,9 +428,25 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 		limIdx := len(argsWithPage) - 1
 		offIdx := len(argsWithPage)
 
-		orderBy := "CASE WHEN overdue_count > 0 THEN 0 WHEN due_today_count > 0 THEN 1 ELSE 2 END ASC, created_at DESC"
+		orderBy := "CASE WHEN overdue_count > 0 THEN 0 WHEN due_today_count > 0 THEN 1 ELSE 2 END ASC, max_overdue_days DESC, created_at DESC"
 		if filter == "archived" {
 			orderBy = "created_at DESC"
+		}
+		switch sortParam {
+		case "newest":
+			orderBy = "created_at DESC"
+		case "oldest":
+			orderBy = "created_at ASC"
+		case "name_asc":
+			orderBy = "LOWER(full_name) ASC, created_at DESC"
+		case "name_desc":
+			orderBy = "LOWER(full_name) DESC, created_at DESC"
+		case "debt_desc":
+			orderBy = "remaining_balance DESC, overdue_amount DESC, created_at DESC"
+		case "overdue_days_desc":
+			orderBy = "max_overdue_days DESC, overdue_amount DESC, remaining_balance DESC, created_at DESC"
+		case "sessions_desc":
+			orderBy = "remaining_sessions DESC, total_sessions DESC, created_at DESC"
 		}
 
 		selectSQL := fmt.Sprintf(`%s

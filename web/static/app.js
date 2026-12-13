@@ -99,6 +99,24 @@ document.addEventListener('DOMContentLoaded', () => {
     loadCustomersPage();
   });
 
+  $('#cust-sort')?.addEventListener('change', (e) => {
+    state.customerSort = e.target.value || 'priority';
+    state.customersPage.offset = 0;
+    loadCustomersPage();
+  });
+
+  $('#cust-page-size')?.addEventListener('change', (e) => {
+    const nextSize = Number(e.target.value || 50);
+    if (nextSize >= 20 && nextSize <= 200) {
+      state.pageSize = nextSize;
+      state.customersPage.offset = 0;
+      state.installmentsPage.offset = 0;
+      state.archivePackagesPage.offset = 0;
+      state.archiveCustomersPage.offset = 0;
+      loadCustomersPage();
+    }
+  });
+
   $('#kpi-overdue-card').addEventListener('click', () => {
     state.installmentFilter = 'overdue';
     state.installmentsPage.offset = 0;
