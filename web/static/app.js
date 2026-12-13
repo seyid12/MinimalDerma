@@ -589,23 +589,46 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  $('#pay-amount').addEventListener('input', updatePayPreview);
+  $('#pay-splits-list')?.addEventListener('input', updatePayPreview);
+  $('#pay-splits-list')?.addEventListener('change', updatePayPreview);
+  $('#pay-splits-list')?.addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-pay-remove-split]');
+    if (!rmBtn) return;
+    const rows = document.querySelectorAll('#pay-splits-list [data-pay-split-row]');
+    if (rows.length <= 1) return;
+    rmBtn.closest('[data-pay-split-row]')?.remove();
+    syncPaySplitRowsUI();
+  });
+  $('#pay-add-split-btn')?.addEventListener('click', () => {
+    const rowEl = addPaySplitRow();
+    const amtIn = rowEl?.querySelector('[data-pay-field="amount"]');
+    if (amtIn) {
+      amtIn.focus();
+      amtIn.select();
+    }
+  });
   $('#pay-fill-inst-btn').addEventListener('click', () => {
     if (!state.payCtx) return;
-    $('#pay-amount').value = state.payCtx.instRemaining.toFixed(2);
-    updatePayPreview();
+    fillPaySplitsTarget(state.payCtx.instRemaining);
   });
   $('#pay-fill-all-btn').addEventListener('click', () => {
     if (!state.payCtx) return;
-    $('#pay-amount').value = state.payCtx.recRemaining.toFixed(2);
-    updatePayPreview();
+    fillPaySplitsTarget(state.payCtx.recRemaining);
   });
 
   $('#pay-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const recId = $('#pay-receivable-id').value;
-    const amount = Number($('#pay-amount').value || 0);
-    const method = $('#pay-method').value;
+    const { splits, total } = readPaySplits();
+    if (!splits.length || total <= 0) {
+      showToast('Lütfen en az bir geçerli ödeme tutarı girin.', 'error');
+      return;
+    }
+    const recRem = Number((state.payCtx && state.payCtx.recRemaining) || 0);
+    if (recRem > 0 && total > recRem + 0.01) {
+      showToast(`Girilen toplam tutar (${formatMoney(total)}) kalan borçtan (${formatMoney(recRem)}) fazla olamaz.`, 'error');
+      return;
+    }
     const note = $('#pay-note').value.trim();
     try {
       let receipt = { name: '', data: '' };
@@ -618,13 +641,15 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify({
           receivable_id: recId,
           note,
-          splits: [{ method, amount }],
+          splits,
           receipt_name: receipt.name,
           receipt_data: receipt.data,
         }),
       });
       $('#pay-modal').classList.add('hidden');
-      showToast(`${formatMoney(amount)} ödeme kaydedildi.`);
+      showToast(splits.length > 1
+        ? `${formatMoney(total)} parçalı ödeme (${splits.length} yöntem) kaydedildi.`
+        : `${formatMoney(total)} ödeme kaydedildi.`);
       await loadAllData();
     } catch (err) {
       showToast(err.message, 'error');

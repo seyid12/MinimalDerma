@@ -525,9 +525,116 @@ function openUseSessionModal(pkgId) {
   $('#use-session-modal').classList.remove('hidden');
 }
 
+const PAY_SPLIT_METHODS = ['cash', 'credit_card', 'bank_transfer'];
+
+function buildPaySplitRowHTML(method = 'cash', amount = '') {
+  const val = amount !== '' && amount !== null && amount !== undefined && Number(amount) > 0
+    ? Number(amount).toFixed(2)
+    : '';
+  return `
+    <div class="pay-split-row" data-pay-split-row>
+      <select data-pay-field="method" aria-label="Ödeme Yöntemi">
+        <option value="cash" ${method === 'cash' ? 'selected' : ''}>Nakit</option>
+        <option value="credit_card" ${method === 'credit_card' ? 'selected' : ''}>Kredi Kartı</option>
+        <option value="bank_transfer" ${method === 'bank_transfer' ? 'selected' : ''}>Havale / EFT</option>
+      </select>
+      <input data-pay-field="amount" type="number" min="0" step="0.01" placeholder="Tutar (₺)" value="${escapeHTML(val)}" aria-label="Tutar (₺)" />
+      <button type="button" class="btn xs danger-outline" data-pay-remove-split title="Bu satırı kaldır">×</button>
+    </div>`;
+}
+
+function readPaySplits() {
+  const rows = Array.from(document.querySelectorAll('#pay-splits-list [data-pay-split-row]'));
+  const merged = new Map();
+  const rawList = [];
+  for (const row of rows) {
+    const method = row.querySelector('[data-pay-field="method"]')?.value || 'cash';
+    const amt = Math.round(Number(row.querySelector('[data-pay-field="amount"]')?.value || 0) * 100) / 100;
+    if (amt > 0) {
+      rawList.push({ method, amount: amt });
+      merged.set(method, Math.round(((merged.get(method) || 0) + amt) * 100) / 100);
+    }
+  }
+  const splits = Array.from(merged.entries()).map(([method, amount]) => ({ method, amount }));
+  const total = Math.round(splits.reduce((acc, s) => acc + s.amount, 0) * 100) / 100;
+  return { splits, rawList, total };
+}
+
+function syncPaySplitRowsUI() {
+  const rows = Array.from(document.querySelectorAll('#pay-splits-list [data-pay-split-row]'));
+  rows.forEach((row) => {
+    const rmBtn = row.querySelector('[data-pay-remove-split]');
+    if (rmBtn) rmBtn.classList.toggle('hidden', rows.length <= 1);
+  });
+  const addBtn = $('#pay-add-split-btn');
+  if (addBtn) {
+    addBtn.disabled = rows.length >= 6;
+  }
+  updatePayPreview();
+}
+
+function addPaySplitRow(method, amount) {
+  const list = $('#pay-splits-list');
+  if (!list) return null;
+  const existingRows = Array.from(list.querySelectorAll('[data-pay-split-row]'));
+  let nextMethod = method;
+  if (!nextMethod) {
+    const used = new Set(existingRows.map((r) => r.querySelector('[data-pay-field="method"]')?.value));
+    nextMethod = PAY_SPLIT_METHODS.find((m) => !used.has(m)) || 'cash';
+  }
+  let nextAmount = amount;
+  if (nextAmount === undefined) {
+    const ctx = state.payCtx || { instRemaining: 0, recRemaining: 0 };
+    const currentSum = readPaySplits().total;
+    const remForInst = Math.round((ctx.instRemaining - currentSum) * 100) / 100;
+    nextAmount = remForInst > 0.005 ? remForInst : '';
+  }
+  const wrap = document.createElement('div');
+  wrap.innerHTML = buildPaySplitRowHTML(nextMethod, nextAmount);
+  const rowEl = wrap.firstElementChild;
+  list.appendChild(rowEl);
+  syncPaySplitRowsUI();
+  return rowEl;
+}
+
+function fillPaySplitsTarget(targetAmount) {
+  const list = $('#pay-splits-list');
+  if (!list) return;
+  const target = Math.max(0, Math.round(Number(targetAmount || 0) * 100) / 100);
+  const rows = Array.from(list.querySelectorAll('[data-pay-split-row]'));
+  if (rows.length <= 1) {
+    const curMethod = rows[0]?.querySelector('[data-pay-field="method"]')?.value || 'cash';
+    list.innerHTML = buildPaySplitRowHTML(curMethod, target);
+    syncPaySplitRowsUI();
+    return;
+  }
+  const prevSum = rows.slice(0, -1).reduce((acc, r) => acc + Math.max(0, Number(r.querySelector('[data-pay-field="amount"]')?.value || 0)), 0);
+  const gap = Math.round((target - prevSum) * 100) / 100;
+  if (gap > 0.005) {
+    const lastInput = rows[rows.length - 1].querySelector('[data-pay-field="amount"]');
+    if (lastInput) lastInput.value = gap.toFixed(2);
+    syncPaySplitRowsUI();
+  } else {
+    list.innerHTML = buildPaySplitRowHTML('cash', target);
+    syncPaySplitRowsUI();
+  }
+}
+
 function updatePayPreview() {
   const ctx = state.payCtx || { instRemaining: 0, recRemaining: 0 };
-  const amt = Number($('#pay-amount').value || 0);
+  const { splits, total: amt } = readPaySplits();
+  const sumEl = $('#pay-splits-summary');
+  if (sumEl) {
+    if (splits.length > 1) {
+      const parts = splits.map((sp) => `${METHOD_LABELS[sp.method] || sp.method}: ${formatMoney(sp.amount)}`);
+      sumEl.innerHTML = `<strong>Toplam Tahsilat: ${escapeHTML(formatMoney(amt))}</strong><span class="muted small">${escapeHTML(parts.join(' + '))}</span>`;
+      sumEl.classList.remove('hidden');
+    } else {
+      sumEl.classList.add('hidden');
+      sumEl.innerHTML = '';
+    }
+  }
+
   const box = $('#pay-preview');
   if (amt <= 0) {
     box.className = 'settle-banner balance_due small';
@@ -536,7 +643,7 @@ function updatePayPreview() {
   }
   if (ctx.recRemaining > 0 && amt > ctx.recRemaining + 0.01) {
     box.className = 'settle-banner balance_due small';
-    box.textContent = `Girilen tutar toplam kalan borçtan (${formatMoney(ctx.recRemaining)}) fazla olamaz.`;
+    box.textContent = `Girilen toplam tutar (${formatMoney(amt)}) kalan borçtan (${formatMoney(ctx.recRemaining)}) fazla olamaz.`;
     return;
   }
   box.className = 'settle-banner even small';
@@ -558,16 +665,18 @@ function openPayModal(receivableId, suggestedAmount, label, receivableRemaining)
   const recRem = Math.max(instRem, Number(receivableRemaining || instRem));
   state.payCtx = { instRemaining: instRem, recRemaining: recRem };
   $('#pay-receivable-id').value = receivableId;
-  $('#pay-amount').value = instRem.toFixed(2);
-  $('#pay-amount').max = recRem.toFixed(2);
   $('#pay-note').value = '';
   const payRecFile = $('#pay-receipt-file');
   if (payRecFile) payRecFile.value = '';
+  const list = $('#pay-splits-list');
+  if (list) {
+    list.innerHTML = buildPaySplitRowHTML('cash', instRem);
+  }
   $('#pay-fill-inst-btn').textContent = `Bu Taksit (${formatMoney(instRem)})`;
   $('#pay-fill-all-btn').textContent = `Tüm Kalan Borç (${formatMoney(recRem)})`;
   $('#pay-fill-all-btn').classList.toggle('hidden', recRem <= instRem + 0.01);
   $('#pay-modal-info').textContent = `${label || 'Taksit tahsilatı'} • Toplam kalan borç: ${formatMoney(recRem)}`;
-  updatePayPreview();
+  syncPaySplitRowsUI();
   $('#pay-modal').classList.remove('hidden');
 }
 

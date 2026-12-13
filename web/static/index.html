@@ -600,22 +600,15 @@
       <p id="pay-modal-info" class="muted small" style="margin-top:0;"></p>
       <form id="pay-form" class="form-stack">
         <input type="hidden" id="pay-receivable-id" />
-        <div class="pill-row">
-          <button type="button" id="pay-fill-inst-btn" class="btn xs ghost">Bu Taksit</button>
-          <button type="button" id="pay-fill-all-btn" class="btn xs ghost">Tüm Kalan Borç</button>
+        <div class="pill-row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <div class="pill-row">
+            <button type="button" id="pay-fill-inst-btn" class="btn xs ghost">Bu Taksit</button>
+            <button type="button" id="pay-fill-all-btn" class="btn xs ghost">Tüm Kalan Borç</button>
+          </div>
+          <button type="button" id="pay-add-split-btn" class="btn xs accent">+ Parçalı Ödeme Ekle</button>
         </div>
-        <div class="grid-2">
-          <label>Tahsil Edilen Tutar (₺)
-            <input id="pay-amount" type="number" min="0.01" step="0.01" required />
-          </label>
-          <label>Ödeme Yöntemi
-            <select id="pay-method">
-              <option value="cash">Nakit</option>
-              <option value="credit_card">Kredi Kartı</option>
-              <option value="bank_transfer">Havale / EFT</option>
-            </select>
-          </label>
-        </div>
+        <div id="pay-splits-list" class="stack-list"></div>
+        <div id="pay-splits-summary" class="pay-splits-summary hidden"></div>
         <div id="pay-preview" class="settle-banner even small"></div>
         <label>Açıklama (Opsiyonel)
           <input id="pay-note" placeholder="Örn: Kasım taksiti" />

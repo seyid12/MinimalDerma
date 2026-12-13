@@ -240,14 +240,17 @@ function classifyFormForArchive(form, customerId, allCustPkgs, allCustRecs, arch
 
 function renderPaymentTxRowHTML(tx) {
   const dt = new Date(tx.created_at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
-  const methods = (tx.splits || []).map((sp) => METHOD_LABELS[sp.method] || sp.method).join(' + ') || 'Ödeme';
+  const rawSplits = Array.isArray(tx.splits) ? tx.splits : [];
+  const methodsHTML = rawSplits.length > 1
+    ? rawSplits.map((sp) => `<span class="badge neutral" style="margin-left:6px;">${escapeHTML(METHOD_LABELS[sp.method] || sp.method)} ${escapeHTML(formatMoney(sp.amount || 0))}</span>`).join('')
+    : `<span class="badge neutral" style="margin-left:6px;">${escapeHTML(rawSplits[0] ? (METHOD_LABELS[rawSplits[0].method] || rawSplits[0].method) : 'Ödeme')}</span>`;
   const isRefund = tx.tx_type === 'refund';
   return `
     <div class="inst-row">
       <div>
         <strong>${isRefund ? '-' : '+'}${formatMoney(tx.total_amount)}</strong>
         ${isRefund ? '<span class="badge cancelled" style="margin-left:6px;">İade</span>' : ''}
-        <span class="badge neutral" style="margin-left:6px;">${escapeHTML(methods)}</span>
+        ${methodsHTML}
         <div class="muted small">${escapeHTML(dt)}${tx.note ? ' • ' + escapeHTML(tx.note) : ''}</div>
       </div>
       <div class="pill-row">
