@@ -199,11 +199,9 @@ function buildMakbuzServicesLine(customer, rec) {
   let pkgs = allCustPkgs;
   if (rec) {
     if (rec.bundle_id) {
-      const bPkgs = allCustPkgs.filter((p) => p.bundle_id === rec.bundle_id);
-      if (bPkgs.length) pkgs = bPkgs;
+      pkgs = allCustPkgs.filter((p) => p.bundle_id === rec.bundle_id);
     } else if (rec.package_id) {
-      const sPkgs = allCustPkgs.filter((p) => p.id === rec.package_id);
-      if (sPkgs.length) pkgs = sPkgs;
+      pkgs = allCustPkgs.filter((p) => p.id === rec.package_id);
     }
   }
   const items = pkgs.map((p) => {
@@ -339,7 +337,10 @@ function openPaymentMakbuz(txId) {
   const servicesInfo = buildMakbuzServicesLine(c, rec);
   const noteParts = [];
   if (tx.note) noteParts.push(tx.note);
-  if (Number(c.remaining_balance || 0) > 0) noteParts.push(`Kalan Borç: ${formatMoney(c.remaining_balance)}`);
+  const recRemaining = rec
+    ? Math.max(0, Math.round((Number(rec.total_amount || 0) - (Number(rec.paid_amount || 0) - Number(rec.refunded_amount || 0))) * 100) / 100)
+    : Math.max(0, Number(c.remaining_balance || 0));
+  if (recRemaining > 0.005) noteParts.push(`Kalan Borç: ${formatMoney(recRemaining)}`);
   else noteParts.push('Borç Kapandı');
 
   let cashTotal = 0;
