@@ -131,24 +131,46 @@ function resolveFormScope(formType, record, customerId, allCustPkgs, allCustRecs
       }
     }
 
+    const archPkgIds = typeof archivedPackageIdSet === 'function' ? archivedPackageIdSet() : new Set();
+    const activeCustPkgs = allCustPkgs.filter((x) => !archPkgIds.has(x.id));
+    const activeCustRecs = typeof isReceivableArchived === 'function'
+      ? allCustRecs.filter((r) => !isReceivableArchived(r, archPkgIds, false))
+      : allCustRecs;
+
     if (isTracking) {
       const catFilter = formType === 'laser_tracking' ? 'epilation_risk_consent' : 'skincare_risk_consent';
-      return { pkgs: filterPackagesByFormCategory(catFilter, allCustPkgs, services), recs: allCustRecs, inferredScope: null, explicit: false };
+      const activeCat = filterPackagesByFormCategory(catFilter, activeCustPkgs, services);
+      const fallbackCat = activeCat.length ? activeCat : filterPackagesByFormCategory(catFilter, allCustPkgs, services);
+      return { pkgs: fallbackCat, recs: activeCat.length ? activeCustRecs : allCustRecs, inferredScope: null, explicit: false };
     }
     // Manually added general contract without a bound package/bundle
-    return { pkgs: allCustPkgs, recs: allCustRecs, inferredScope: null, explicit: false };
+    const hasActive = activeCustPkgs.length > 0 || activeCustRecs.length > 0;
+    return { pkgs: hasActive ? activeCustPkgs : allCustPkgs, recs: hasActive ? activeCustRecs : allCustRecs, inferredScope: null, explicit: false };
   }
 
+  const archPkgIds = typeof archivedPackageIdSet === 'function' ? archivedPackageIdSet() : new Set();
+  const activeCustPkgs = allCustPkgs.filter((x) => !archPkgIds.has(x.id));
+  const activeCustRecs = typeof isReceivableArchived === 'function'
+    ? allCustRecs.filter((r) => !isReceivableArchived(r, archPkgIds, false))
+    : allCustRecs;
+
   if (formType === 'epilation_risk_consent' || formType === 'skincare_risk_consent' || formType === 'pmu_consent') {
+    const activeCat = filterPackagesByFormCategory(formType, activeCustPkgs, services);
+    const hasActiveCat = activeCat.length > 0;
     return {
-      pkgs: filterPackagesByFormCategory(formType, allCustPkgs, services),
-      recs: allCustRecs,
+      pkgs: hasActiveCat ? activeCat : filterPackagesByFormCategory(formType, allCustPkgs, services),
+      recs: hasActiveCat ? activeCustRecs : allCustRecs,
       inferredScope: null,
     };
   }
 
-  // general_consent covers all active customer services
-  return { pkgs: allCustPkgs, recs: allCustRecs, inferredScope: null };
+  // general_consent covers ONLY active customer services (falls back to archived only when viewing an archived customer's form)
+  const hasActive = activeCustPkgs.length > 0 || activeCustRecs.length > 0;
+  return {
+    pkgs: hasActive ? activeCustPkgs : allCustPkgs,
+    recs: hasActive ? activeCustRecs : allCustRecs,
+    inferredScope: null,
+  };
 }
 
 function determinePackageFormTypes(svc, hasPrice, existingForms) {
@@ -239,6 +261,14 @@ async function autoCreateFormsForBundle(customerId, createdPkgs, newRec, hasPric
     || (pkgsList.length > 1 && pkgsList[0] && pkgsList[0].bundle_id)
     || '';
 
+  const archPkgIds = typeof archivedPackageIdSet === 'function' ? archivedPackageIdSet() : new Set();
+  const activeCustPkgs = allCustPkgs.filter((x) => !archPkgIds.has(x.id));
+  const activeCustRecs = typeof isReceivableArchived === 'function'
+    ? allCustRecs.filter((r) => !isReceivableArchived(r, archPkgIds, false))
+    : allCustRecs;
+  const consentPkgs = activeCustPkgs.length ? activeCustPkgs : pkgsList;
+  const consentRecs = activeCustRecs.length ? activeCustRecs : targetRecs;
+
   const formPlans = [];
   if (hasPrice) {
     const label = pkgsList.length > 1
@@ -257,7 +287,7 @@ async function autoCreateFormsForBundle(customerId, createdPkgs, newRec, hasPric
     });
   }
   if (!existingTypes.has('general_consent')) {
-    formPlans.push({ formType: 'general_consent', pkgs: allCustPkgs, recs: allCustRecs, scope: null, titleSuffix: '' });
+    formPlans.push({ formType: 'general_consent', pkgs: consentPkgs, recs: consentRecs, scope: null, titleSuffix: '' });
     existingTypes.add('general_consent');
   }
 
@@ -270,8 +300,8 @@ async function autoCreateFormsForBundle(customerId, createdPkgs, newRec, hasPric
       if (!existingTypes.has('epilation_risk_consent')) {
         formPlans.push({
           formType: 'epilation_risk_consent',
-          pkgs: filterPackagesByFormCategory('epilation_risk_consent', allCustPkgs, state.services),
-          recs: allCustRecs,
+          pkgs: filterPackagesByFormCategory('epilation_risk_consent', consentPkgs, state.services),
+          recs: consentRecs,
           scope: null,
           titleSuffix: '',
         });
@@ -292,8 +322,8 @@ async function autoCreateFormsForBundle(customerId, createdPkgs, newRec, hasPric
       if (!existingTypes.has('skincare_risk_consent')) {
         formPlans.push({
           formType: 'skincare_risk_consent',
-          pkgs: filterPackagesByFormCategory('skincare_risk_consent', allCustPkgs, state.services),
-          recs: allCustRecs,
+          pkgs: filterPackagesByFormCategory('skincare_risk_consent', consentPkgs, state.services),
+          recs: consentRecs,
           scope: null,
           titleSuffix: '',
         });
@@ -314,8 +344,8 @@ async function autoCreateFormsForBundle(customerId, createdPkgs, newRec, hasPric
       if (!existingTypes.has('pmu_consent')) {
         formPlans.push({
           formType: 'pmu_consent',
-          pkgs: filterPackagesByFormCategory('pmu_consent', allCustPkgs, state.services),
-          recs: allCustRecs,
+          pkgs: filterPackagesByFormCategory('pmu_consent', consentPkgs, state.services),
+          recs: consentRecs,
           scope: null,
           titleSuffix: '',
         });
@@ -390,14 +420,21 @@ function openFormEditorModal(formType, existingRecord) {
   const c = state.customers.find((x) => x.id === state.selectedCustomerId);
   if (!c) return;
   const def = window.SalonForms.getFormDef(formType);
-  const allCustPkgs = state.packages.filter((p) => p.customer_id === c.id && p.status !== 'cancelled_settled' && p.status !== 'transferred');
-  const defaultPkgs = filterPackagesByFormCategory(formType, allCustPkgs, state.services);
+  const archPkgIds = typeof archivedPackageIdSet === 'function' ? archivedPackageIdSet() : new Set();
+  const activeCustPkgs = state.packages.filter(
+    (p) => p.customer_id === c.id && p.status !== 'cancelled_settled' && p.status !== 'transferred' && !archPkgIds.has(p.id)
+  );
+  const activeCustRecs = typeof isReceivableArchived === 'function'
+    ? state.receivables.filter((r) => r.customer_id === c.id && r.status !== 'cancelled' && !isReceivableArchived(r, archPkgIds, false))
+    : state.receivables.filter((r) => r.customer_id === c.id && r.status !== 'cancelled');
+  const activeSessions = (state.customerSessions || []).filter((s) => !archPkgIds.has(s.package_id));
+  const defaultPkgs = filterPackagesByFormCategory(formType, activeCustPkgs, state.services);
   const rawRecord = existingRecord || {
     id: null,
     form_type: formType,
     title: def.title,
     payload: window.SalonForms.buildDefaultPayload(
-      formType, c, defaultPkgs, state.receivables, state.services, state.salonProfile, state.customerSessions
+      formType, c, defaultPkgs, activeCustRecs, state.services, state.salonProfile, activeSessions
     ),
     handwritten_ack: '',
     customer_signature: '',
