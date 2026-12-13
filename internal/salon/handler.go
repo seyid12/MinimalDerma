@@ -1293,6 +1293,9 @@ type packageDTO struct {
 	ZoneNames                []string   `json:"zone_names"`
 	AssignedStaffName        string     `json:"assigned_staff_name,omitempty"`
 	NextSessionStaffName     string     `json:"next_session_staff_name,omitempty"`
+	NextSessionDate          *string    `json:"next_session_date,omitempty"`
+	NextSessionTime          string     `json:"next_session_time,omitempty"`
+	NextSessionNote          string     `json:"next_session_note,omitempty"`
 	FrozenAt                 *time.Time `json:"frozen_at,omitempty"`
 	FrozenUntil              *string    `json:"frozen_until,omitempty"`
 	FreezeReason             string     `json:"freeze_reason,omitempty"`
@@ -1398,6 +1401,7 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 			rows, err = tx.Query(r.Context(), `
 				SELECT id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
 				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name,
+				       to_char(next_session_date, 'YYYY-MM-DD'), next_session_time, next_session_note,
 				       frozen_at, to_char(frozen_until, 'YYYY-MM-DD'), freeze_reason,
 				       to_char(expires_at, 'YYYY-MM-DD'), transferred_from_package_id, created_at
 				FROM packages
@@ -1414,6 +1418,7 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 			rows, err = tx.Query(r.Context(), `
 				SELECT id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
 				       package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name,
+				       to_char(next_session_date, 'YYYY-MM-DD'), next_session_time, next_session_note,
 				       frozen_at, to_char(frozen_until, 'YYYY-MM-DD'), freeze_reason,
 				       to_char(expires_at, 'YYYY-MM-DD'), transferred_from_package_id, created_at
 				FROM packages
@@ -1434,6 +1439,7 @@ func (h *Handler) ListPackages(w http.ResponseWriter, r *http.Request) {
 				&p.ID, &p.TenantID, &p.CustomerID, &p.ServiceID, &p.SubType, &p.BundleID,
 				&p.TotalSessions, &p.RemainingSessions,
 				&p.PackagePrice, &p.UnitListPriceSnapshot, &p.Status, &rawZones, &p.AssignedStaffName, &p.NextSessionStaffName,
+				&p.NextSessionDate, &p.NextSessionTime, &p.NextSessionNote,
 				&p.FrozenAt, &p.FrozenUntil, &p.FreezeReason,
 				&p.ExpiresAt, &p.TransferredFromPackageID, &p.CreatedAt,
 			); err != nil {

@@ -24,6 +24,17 @@ function renderDashboardSummary() {
     archBadge.classList.add('hidden');
   }
 
+  const upToday = Number(sm.upcoming_today_sessions_count || 0);
+  const upBadge = $('#nav-upcoming-count');
+  if (upBadge) {
+    if (upToday > 0) {
+      upBadge.textContent = String(upToday);
+      upBadge.classList.remove('hidden');
+    } else {
+      upBadge.classList.add('hidden');
+    }
+  }
+
   $('#kpi-cust-count').textContent = String(Number(sm.active_customers || 0));
   const archCusts = Number(sm.archived_customers || 0);
   $('#kpi-archive-sub').textContent = archCusts > 0 ? `${archCusts} tamamlanan müşteri arşivde` : '';
@@ -655,6 +666,12 @@ async function renderCustomerDetail(customerId) {
     const doneBadge = p.remaining_sessions === 0
       ? (recHasDebt ? '<span class="badge pending">Ödeme Bekliyor</span>' : '<span class="badge confirmed">Seans Tamamlandı</span>')
       : `<span class="badge pending">${escapeHTML(p.status)}</span>`;
+    const nextPlanParts = [];
+    if (p.next_session_date) nextPlanParts.push(formatDateTR(p.next_session_date) + (p.next_session_time ? ' ' + p.next_session_time : ''));
+    if (p.next_session_staff_name) nextPlanParts.push(p.next_session_staff_name);
+    const nextPlanBadge = nextPlanParts.length && Number(p.remaining_sessions || 0) > 0
+      ? `<span class="badge pending" style="margin-left:6px;">Sonraki Seans: ${escapeHTML(nextPlanParts.join(' • '))}</span>`
+      : '';
     return `
       <div class="pkg-card-top">
         <div class="row-check-wrap">
@@ -662,15 +679,16 @@ async function renderCustomerDetail(customerId) {
           <div>
             <strong>${escapeHTML(formatPackageServiceName(p, svcMap))}</strong>
             ${p.assigned_staff_name ? `<span class="badge neutral" style="margin-left:6px;">Personel: ${escapeHTML(p.assigned_staff_name)}</span>` : ''}
-            ${p.next_session_staff_name && Number(p.remaining_sessions || 0) > 0 ? `<span class="badge pending" style="margin-left:6px;">Sonraki Seans: ${escapeHTML(p.next_session_staff_name)}</span>` : ''}
+            ${nextPlanBadge}
             ${zonesTxt ? `<div class="muted small">${escapeHTML(zonesTxt)}</div>` : ''}
+            ${p.next_session_note && Number(p.remaining_sessions || 0) > 0 ? `<div class="muted small">Seans Notu: ${escapeHTML(p.next_session_note)}</div>` : ''}
             <div class="muted small" style="margin-top:2px;">${used} / ${p.total_sessions} seans yapıldı • <strong>${p.remaining_sessions} kalan</strong>${escapeHTML(priceTxt)}</div>
           </div>
         </div>
         <div class="pill-row">
           ${canUse
             ? `<button type="button" class="btn xs accent" data-action="open-use-session" data-id="${escapeHTML(p.id)}">+ Seans İşle</button>
-               <button type="button" class="btn xs ghost" data-action="open-next-staff" data-id="${escapeHTML(p.id)}" title="Sadece bir sonraki seans için farklı veya özel uzman belirle">Sonraki Uzman</button>`
+               <button type="button" class="btn xs ghost" data-action="open-next-staff" data-id="${escapeHTML(p.id)}" title="Bir sonraki seansın tarih, saat ve uzmanını planla">Planla / Uzman</button>`
             : doneBadge}
           <button type="button" class="btn xs ghost" data-action="edit-package" data-id="${escapeHTML(p.id)}">Düzenle</button>
           <button type="button" class="btn xs danger-outline" data-action="delete-package" data-id="${escapeHTML(p.id)}">Sil</button>
@@ -1020,6 +1038,95 @@ async function renderCustomerDetail(customerId) {
     $('#detail-archive-list').innerHTML = '';
   }
   ['detail-packages', 'detail-products', 'detail-installments', 'detail-forms', 'detail-sessions'].forEach(syncBulkGroupUI);
+}
+
+function renderUpcomingSessionsTab() {
+  const page = state.upcomingSessionsPage || { items: [], total: 0, counts: {}, offset: 0 };
+  const counts = page.counts || {};
+  $('#up-tab-all').textContent = `Tümü (${Number(counts.all || 0)})`;
+  $('#up-tab-today').textContent = `Bugün & Geçen (${Number(counts.today || 0)})`;
+  $('#up-tab-scheduled').textContent = `Tarihli Planlananlar (${Number(counts.scheduled || 0)})`;
+  $('#up-tab-unscheduled').textContent = `Tarih Bekleyenler (${Number(counts.unscheduled || 0)})`;
+
+  document.querySelectorAll('[data-upcoming-filter]').forEach((btn) => {
+    btn.classList.toggle('active-filter', btn.dataset.upcomingFilter === state.upcomingSessionsFilter);
+  });
+
+  const staffSel = $('#upcoming-staff-filter');
+  if (staffSel) {
+    const names = new Set((state.staff || []).map((s) => String(s.name || '').trim()).filter(Boolean));
+    for (const it of page.items || []) {
+      if (it.effective_staff_name) names.add(String(it.effective_staff_name).trim());
+    }
+    const sortedNames = Array.from(names).sort((a, b) => a.localeCompare(b, 'tr'));
+    const curVal = state.upcomingSessionsStaff || '';
+    staffSel.innerHTML = `<option value="">Tüm Uzmanlar</option>`
+      + sortedNames.map((n) => `<option value="${escapeHTML(n)}" ${curVal === n ? 'selected' : ''}>${escapeHTML(n)}</option>`).join('')
+      + `<option value="__unassigned__" ${curVal === '__unassigned__' ? 'selected' : ''}>Uzman Atanmamış</option>`;
+  }
+
+  const SOURCE_LABELS = {
+    next_session: 'Özel İstek',
+    package: 'Paket Uzmanı',
+    customer: 'Müşteri Tercihi',
+  };
+
+  const list = page.items || [];
+  const tbody = $('#upcoming-sessions-body');
+  tbody.innerHTML = list.length
+    ? list.map((it) => {
+        let rowCls = '';
+        let schedHTML = '<span class="muted small">Tarih belirlenmedi</span>';
+        const timePart = it.next_session_time ? ` • <strong>${escapeHTML(it.next_session_time)}</strong>` : '';
+        if (it.schedule_status === 'today') {
+          rowCls = 'row-due-today';
+          schedHTML = `<span class="badge pending">BUGÜN</span>${timePart}<div class="muted small">${escapeHTML(formatDateTR(it.next_session_date))}</div>`;
+        } else if (it.schedule_status === 'overdue') {
+          rowCls = 'row-overdue';
+          schedHTML = `<span class="badge overdue">TARİHİ GEÇTİ</span>${timePart}<div class="muted small">${escapeHTML(formatDateTR(it.next_session_date))}</div>`;
+        } else if (it.schedule_status === 'upcoming' && it.next_session_date) {
+          schedHTML = `<strong>${escapeHTML(formatDateTR(it.next_session_date))}</strong>${timePart}`;
+        }
+
+        const svcTitle = it.sub_type ? `${it.service_name} — ${it.sub_type}` : (it.service_name || 'Hizmet');
+        const zonesTxt = Array.isArray(it.zone_names) && it.zone_names.length ? it.zone_names.join(', ') : '';
+
+        let staffHTML = '<span class="muted small">Atanmadı</span>';
+        if (it.effective_staff_name) {
+          const srcLabel = SOURCE_LABELS[it.staff_source] || '';
+          const badgeCls = it.staff_source === 'next_session' ? 'pending' : 'confirmed';
+          staffHTML = `<span class="badge ${badgeCls}">${escapeHTML(it.effective_staff_name)}</span>`
+            + (srcLabel ? `<div class="muted small" style="margin-top:2px;">${escapeHTML(srcLabel)}</div>` : '');
+        }
+        if (it.next_session_note) {
+          staffHTML += `<div class="muted small" style="margin-top:2px;">Not: ${escapeHTML(it.next_session_note)}</div>`;
+        }
+
+        return `
+          <tr class="${rowCls}">
+            <td>${schedHTML}</td>
+            <td>
+              <a href="#" style="color:var(--text);font-weight:600;text-decoration:none;" data-action="open-customer" data-id="${escapeHTML(it.customer_id)}">${escapeHTML(it.customer_name)}</a>
+              <div class="muted small">${escapeHTML(it.customer_phone || '')}</div>
+            </td>
+            <td>
+              <strong>${escapeHTML(svcTitle)}</strong>
+              <span class="badge neutral" style="margin-left:6px;">${it.next_session_no}. Seans / ${it.total_sessions}</span>
+              ${zonesTxt ? `<div class="muted small">${escapeHTML(zonesTxt)}</div>` : ''}
+              <div class="muted small">${it.remaining_sessions} seans kaldı</div>
+            </td>
+            <td>${staffHTML}</td>
+            <td style="text-align:right;">
+              <div class="pill-row" style="justify-content:flex-end;">
+                <button type="button" class="btn xs accent" data-action="open-use-session" data-id="${escapeHTML(it.package_id)}">+ Seans İşle</button>
+                <button type="button" class="btn xs ghost" data-action="open-next-staff" data-id="${escapeHTML(it.package_id)}">Planla / Uzman</button>
+                <button type="button" class="btn xs ghost" data-action="open-customer" data-id="${escapeHTML(it.customer_id)}">Detay</button>
+              </div>
+            </td>
+          </tr>`;
+      }).join('')
+    : `<tr><td colspan="5" class="muted" style="text-align:center;padding:32px;">${state.upcomingSessionsFilter === 'today' ? 'Bugün veya geçmiş tarihli planlanmış seans bulunmuyor.' : 'Bu filtrede girilecek seans kaydı bulunamadı.'}</td></tr>`;
+  renderPager('#upcoming-sessions-pager', 'upcoming-sessions', page.total, page.offset, state.pageSize);
 }
 
 function renderInstallmentsTab() {

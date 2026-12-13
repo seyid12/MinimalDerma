@@ -77,6 +77,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (sec === 'customers') {
         loadDashboardSummary();
         loadCustomersPage();
+      } else if (sec === 'upcoming-sessions') {
+        loadUpcomingSessionsPage();
       } else if (sec === 'installments') {
         loadInstallmentsPage();
       } else if (sec === 'archive') {
@@ -598,16 +600,25 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const staffName = await resolveStaffPickerValue('#use-session-staff-select', '#use-session-staff-manual');
       const nextWrap = $('#use-session-next-staff-wrap');
-      const nextSessionStaff = nextWrap && !nextWrap.classList.contains('hidden')
+      const showNext = Boolean(nextWrap && !nextWrap.classList.contains('hidden'));
+      const nextSessionStaff = showNext
         ? await resolveStaffPickerValue('#use-session-next-staff-select', '#use-session-next-staff-manual')
         : '';
+      const nextSessionDate = showNext ? String($('#use-session-next-date')?.value || '').trim() : '';
+      const nextSessionTime = showNext ? String($('#use-session-next-time')?.value || '').trim() : '';
       const res = await api(`/api/v1/packages/${pkgId}/use-session`, {
         method: 'POST',
-        body: JSON.stringify({ note, staff_name: staffName, next_session_staff_name: nextSessionStaff }),
+        body: JSON.stringify({
+          note,
+          staff_name: staffName,
+          next_session_staff_name: nextSessionStaff,
+          next_session_date: nextSessionDate,
+          next_session_time: nextSessionTime,
+        }),
       });
       $('#use-session-modal').classList.add('hidden');
       const msg = staffName ? `${res.session_no}. seans (${staffName}) işlendi.` : `${res.session_no}. seans işlendi.`;
-      showToast(nextSessionStaff ? `${msg} Sonraki seans uzmanı: ${nextSessionStaff}` : msg);
+      showToast(nextSessionStaff || nextSessionDate ? `${msg} Sonraki seans planlandı.` : msg);
       await loadAllData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -620,12 +631,20 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!pkgId) return;
     try {
       const nextStaff = await resolveStaffPickerValue('#next-staff-select', '#next-staff-manual');
+      const nextDate = String($('#next-staff-date')?.value || '').trim();
+      const nextTime = String($('#next-staff-time')?.value || '').trim();
+      const nextNote = String($('#next-staff-note')?.value || '').trim();
       await api(`/api/v1/packages/${pkgId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ next_session_staff_name: nextStaff }),
+        body: JSON.stringify({
+          next_session_staff_name: nextStaff,
+          next_session_date: nextDate,
+          next_session_time: nextTime,
+          next_session_note: nextNote,
+        }),
       });
       $('#next-staff-modal').classList.add('hidden');
-      showToast(nextStaff ? `Sonraki seans uzmanı "${nextStaff}" olarak kaydedildi.` : 'Sonraki seans özel uzman isteği temizlendi.');
+      showToast('Sonraki seans planlaması kaydedildi.');
       await loadAllData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -1262,6 +1281,28 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  document.querySelectorAll('[data-upcoming-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.upcomingSessionsFilter = btn.dataset.upcomingFilter || 'all';
+      state.upcomingSessionsPage.offset = 0;
+      loadUpcomingSessionsPage();
+    });
+  });
+
+  $('#upcoming-staff-filter')?.addEventListener('change', (e) => {
+    state.upcomingSessionsStaff = e.target.value || '';
+    state.upcomingSessionsPage.offset = 0;
+    loadUpcomingSessionsPage();
+  });
+
+  let upcomingSearchTimer = null;
+  $('#upcoming-search')?.addEventListener('input', (e) => {
+    state.upcomingSessionsSearch = e.target.value;
+    state.upcomingSessionsPage.offset = 0;
+    clearTimeout(upcomingSearchTimer);
+    upcomingSearchTimer = setTimeout(() => { loadUpcomingSessionsPage(); }, 220);
+  });
+
   document.querySelectorAll('[data-inst-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.installmentFilter = btn.dataset.instFilter;
@@ -1299,6 +1340,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (grp === 'customers') {
         state.customersPage.offset = off;
         await loadCustomersPage();
+      } else if (grp === 'upcoming-sessions') {
+        state.upcomingSessionsPage.offset = off;
+        await loadUpcomingSessionsPage();
       } else if (grp === 'installments') {
         state.installmentsPage.offset = off;
         await loadInstallmentsPage();

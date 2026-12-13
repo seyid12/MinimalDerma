@@ -491,6 +491,9 @@ type useSessionRequest struct {
 	ZoneNames            []string `json:"zone_names,omitempty"`
 	StaffName            string   `json:"staff_name,omitempty"`
 	NextSessionStaffName string   `json:"next_session_staff_name,omitempty"`
+	NextSessionDate      string   `json:"next_session_date,omitempty"` // YYYY-MM-DD
+	NextSessionTime      string   `json:"next_session_time,omitempty"` // HH:MM
+	NextSessionNote      string   `json:"next_session_note,omitempty"`
 }
 
 type customerSessionItemDTO struct {
@@ -563,8 +566,22 @@ func (h *Handler) UsePackageSession(w http.ResponseWriter, r *http.Request) {
 		}
 
 		nextSessionStaff := strings.TrimSpace(req.NextSessionStaffName)
+		nextSessionTime := strings.TrimSpace(req.NextSessionTime)
+		nextSessionNote := strings.TrimSpace(req.NextSessionNote)
+		var nextSessionDatePtr *string
+		if rawDate := strings.TrimSpace(req.NextSessionDate); rawDate != "" {
+			parsed, pErr := time.Parse("2006-01-02", rawDate)
+			if pErr != nil {
+				return errors.New("validation:sonraki seans tarihi YYYY-MM-DD formatında olmalıdır")
+			}
+			formatted := parsed.Format("2006-01-02")
+			nextSessionDatePtr = &formatted
+		}
 		if newRemaining == 0 {
 			nextSessionStaff = ""
+			nextSessionDatePtr = nil
+			nextSessionTime = ""
+			nextSessionNote = ""
 		}
 
 		var rawZonesOut []byte
@@ -572,14 +589,19 @@ func (h *Handler) UsePackageSession(w http.ResponseWriter, r *http.Request) {
 			UPDATE packages
 			SET remaining_sessions = $1,
 			    status = $2,
-			    next_session_staff_name = $5
+			    next_session_staff_name = $5,
+			    next_session_date = $6::date,
+			    next_session_time = $7,
+			    next_session_note = $8
 			WHERE id = $3 AND tenant_id = $4
 			RETURNING id, tenant_id, customer_id, service_id, sub_type, total_sessions, remaining_sessions,
-			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name, created_at
-		`, newRemaining, newStatus, pkgID, claims.TenantID, nextSessionStaff).Scan(
+			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name,
+			          to_char(next_session_date, 'YYYY-MM-DD'), next_session_time, next_session_note, created_at
+		`, newRemaining, newStatus, pkgID, claims.TenantID, nextSessionStaff, nextSessionDatePtr, nextSessionTime, nextSessionNote).Scan(
 			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID, &updated.SubType,
 			&updated.TotalSessions, &updated.RemainingSessions,
-			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.AssignedStaffName, &updated.NextSessionStaffName, &updated.CreatedAt,
+			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.AssignedStaffName, &updated.NextSessionStaffName,
+			&updated.NextSessionDate, &updated.NextSessionTime, &updated.NextSessionNote, &updated.CreatedAt,
 		); err != nil {
 			return err
 		}
@@ -653,6 +675,8 @@ func (h *Handler) UsePackageSession(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusConflict, "package_frozen", "paket dondurulmuş durumda; önce aktifleştirin")
 		case err.Error() == "no_remaining_sessions":
 			httpx.WriteError(w, http.StatusConflict, "no_remaining_sessions", "bu pakette kalan seans hakkı yok")
+		case strings.HasPrefix(err.Error(), "validation:"):
+			httpx.WriteError(w, http.StatusBadRequest, "validation_error", strings.TrimPrefix(err.Error(), "validation:"))
 		default:
 			h.logger.Error("use package session failed", "tenant_id", claims.TenantID, "package_id", pkgID, "error", err)
 			httpx.WriteError(w, http.StatusInternalServerError, "internal_error", "seans işlenemedi")
@@ -800,6 +824,9 @@ type updatePackageRequest struct {
 	PackagePrice         *float64                  `json:"package_price,omitempty"`
 	AssignedStaffName    *string                   `json:"assigned_staff_name,omitempty"`
 	NextSessionStaffName *string                   `json:"next_session_staff_name,omitempty"`
+	NextSessionDate      *string                   `json:"next_session_date,omitempty"`
+	NextSessionTime      *string                   `json:"next_session_time,omitempty"`
+	NextSessionNote      *string                   `json:"next_session_note,omitempty"`
 	HasProductItems      bool                      `json:"has_product_items,omitempty"`
 	ProductItems         []finance.ProductSaleItem `json:"product_items,omitempty"`
 }
@@ -878,14 +905,19 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 			curStatus        string
 			curAssignedStaff string
 			curNextStaff     string
+			curNextDate      *string
+			curNextTime      string
+			curNextNote      string
 			rawZones         []byte
 		)
 		if err := tx.QueryRow(r.Context(), `
-			SELECT service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price::float8, status, zone_names, assigned_staff_name, next_session_staff_name
+			SELECT service_id, sub_type, bundle_id, total_sessions, remaining_sessions, package_price::float8, status, zone_names,
+			       assigned_staff_name, next_session_staff_name, to_char(next_session_date, 'YYYY-MM-DD'), next_session_time, next_session_note
 			FROM packages
 			WHERE id = $1 AND tenant_id = $2
 			FOR UPDATE
-		`, pkgID, claims.TenantID).Scan(&curServiceID, &curSubType, &curBundleID, &curTotal, &curRem, &curPrice, &curStatus, &rawZones, &curAssignedStaff, &curNextStaff); err != nil {
+		`, pkgID, claims.TenantID).Scan(&curServiceID, &curSubType, &curBundleID, &curTotal, &curRem, &curPrice, &curStatus, &rawZones,
+			&curAssignedStaff, &curNextStaff, &curNextDate, &curNextTime, &curNextNote); err != nil {
 			return err
 		}
 
@@ -942,8 +974,30 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 		if req.NextSessionStaffName != nil {
 			curNextStaff = strings.TrimSpace(*req.NextSessionStaffName)
 		}
+		if req.NextSessionDate != nil {
+			rawDate := strings.TrimSpace(*req.NextSessionDate)
+			if rawDate == "" {
+				curNextDate = nil
+			} else {
+				parsed, pErr := time.Parse("2006-01-02", rawDate)
+				if pErr != nil {
+					return errors.New("validation:sonraki seans tarihi YYYY-MM-DD formatında olmalıdır")
+				}
+				formatted := parsed.Format("2006-01-02")
+				curNextDate = &formatted
+			}
+		}
+		if req.NextSessionTime != nil {
+			curNextTime = strings.TrimSpace(*req.NextSessionTime)
+		}
+		if req.NextSessionNote != nil {
+			curNextNote = strings.TrimSpace(*req.NextSessionNote)
+		}
 		if curRem == 0 {
 			curNextStaff = ""
+			curNextDate = nil
+			curNextTime = ""
+			curNextNote = ""
 		}
 
 		zonesJSON, _ := json.Marshal(zones)
@@ -958,14 +1012,20 @@ func (h *Handler) UpdatePackage(w http.ResponseWriter, r *http.Request) {
 			    package_price = $6,
 			    status = $7,
 			    assigned_staff_name = $10,
-			    next_session_staff_name = $11
+			    next_session_staff_name = $11,
+			    next_session_date = $12::date,
+			    next_session_time = $13,
+			    next_session_note = $14
 			WHERE id = $8 AND tenant_id = $9
 			RETURNING id, tenant_id, customer_id, service_id, sub_type, bundle_id, total_sessions, remaining_sessions,
-			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name, created_at
-		`, curServiceID, curSubType, zonesJSON, curTotal, curRem, curPrice, curStatus, pkgID, claims.TenantID, curAssignedStaff, curNextStaff).Scan(
+			          package_price::float8, unit_list_price_snapshot::float8, status, zone_names, assigned_staff_name, next_session_staff_name,
+			          to_char(next_session_date, 'YYYY-MM-DD'), next_session_time, next_session_note, created_at
+		`, curServiceID, curSubType, zonesJSON, curTotal, curRem, curPrice, curStatus, pkgID, claims.TenantID,
+			curAssignedStaff, curNextStaff, curNextDate, curNextTime, curNextNote).Scan(
 			&updated.ID, &updated.TenantID, &updated.CustomerID, &updated.ServiceID, &updated.SubType, &updated.BundleID,
 			&updated.TotalSessions, &updated.RemainingSessions,
-			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.AssignedStaffName, &updated.NextSessionStaffName, &updated.CreatedAt,
+			&updated.PackagePrice, &updated.UnitListPriceSnapshot, &updated.Status, &rawZonesOut, &updated.AssignedStaffName, &updated.NextSessionStaffName,
+			&updated.NextSessionDate, &updated.NextSessionTime, &updated.NextSessionNote, &updated.CreatedAt,
 		); err != nil {
 			return err
 		}

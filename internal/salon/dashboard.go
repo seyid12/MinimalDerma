@@ -43,9 +43,10 @@ type dashboardSummaryDTO struct {
 	DueTodayCount           int     `json:"due_today_installment_count"`
 	UrgentInstallmentCount  int     `json:"urgent_installment_count"`
 	UrgentAmount            float64 `json:"urgent_amount"`
-	OpenInstallmentCount    int     `json:"open_installment_count"`
-	PaidInstallmentCount    int     `json:"paid_installment_count"`
-	ArchivedPackagesCount   int     `json:"archived_packages_count"`
+	OpenInstallmentCount       int     `json:"open_installment_count"`
+	PaidInstallmentCount       int     `json:"paid_installment_count"`
+	ArchivedPackagesCount      int     `json:"archived_packages_count"`
+	UpcomingTodaySessionsCount int     `json:"upcoming_today_sessions_count"`
 }
 
 // DashboardSummary handles GET /api/v1/dashboard/summary.
@@ -184,6 +185,13 @@ func (h *Handler) DashboardSummary(w http.ResponseWriter, r *http.Request) {
 
 		out.UrgentInstallmentCount = out.OverdueInstallmentCount + out.DueTodayCount
 		out.UrgentAmount = finance.Round2(out.UrgentAmount)
+
+		_ = tx.QueryRow(r.Context(), `
+			SELECT COUNT(*)::int
+			FROM packages
+			WHERE tenant_id = $1 AND status = 'active' AND remaining_sessions > 0
+			  AND next_session_date IS NOT NULL AND next_session_date <= $2::date
+		`, claims.TenantID, todayStr).Scan(&out.UpcomingTodaySessionsCount)
 		return nil
 	})
 	if err != nil {

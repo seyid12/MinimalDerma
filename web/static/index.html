@@ -81,6 +81,10 @@
 
         <nav class="top-nav">
           <button type="button" class="nav-pill active" data-section="customers">Müşteriler</button>
+          <button type="button" class="nav-pill" data-section="upcoming-sessions">
+            Girilecek Seanslar
+            <span id="nav-upcoming-count" class="nav-count neutral hidden">0</span>
+          </button>
           <button type="button" class="nav-pill" data-section="installments">
             Taksitler
             <span id="nav-overdue-count" class="nav-count hidden">0</span>
@@ -288,6 +292,44 @@
             <span id="detail-archive-count" class="badge confirmed">0</span>
           </div>
           <div id="detail-archive-list" class="stack-list"></div>
+        </div>
+      </section>
+
+      <!-- 1C. UPCOMING SESSIONS (GİRİLECEK SEANSLAR) -->
+      <section id="sec-upcoming-sessions" class="panel hidden">
+        <div class="toolbar">
+          <div class="pill-row" style="flex-wrap:wrap;">
+            <button type="button" class="btn ghost active-filter" data-upcoming-filter="all" id="up-tab-all">Tümü (0)</button>
+            <button type="button" class="btn ghost" data-upcoming-filter="today" id="up-tab-today">Bugün & Geçen (0)</button>
+            <button type="button" class="btn ghost" data-upcoming-filter="scheduled" id="up-tab-scheduled">Tarihli Planlananlar (0)</button>
+            <button type="button" class="btn ghost" data-upcoming-filter="unscheduled" id="up-tab-unscheduled">Tarih Bekleyenler (0)</button>
+          </div>
+          <div class="search-group">
+            <select id="upcoming-staff-filter" class="toolbar-select" title="Uzman / Personel Filtresi">
+              <option value="">Tüm Uzmanlar</option>
+            </select>
+            <input id="upcoming-search" class="search-input" type="search" placeholder="Müşteri, hizmet veya uzman ara..." />
+          </div>
+        </div>
+
+        <div class="card" style="padding:0;">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Planlanan Tarih / Saat</th>
+                  <th>Müşteri</th>
+                  <th>Hizmet & Seans</th>
+                  <th>Girecek Uzman & Not</th>
+                  <th style="width:265px;text-align:right;">İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="upcoming-sessions-body">
+                <tr><td colspan="5" class="muted">Yükleniyor...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="upcoming-sessions-pager" class="pager-bar hidden"></div>
         </div>
       </section>
 
@@ -616,33 +658,52 @@
           <input id="use-session-note" placeholder="Örn: 16 Joule, tüm bacak + koltuk altı yapıldı" />
         </label>
         <div id="use-session-next-staff-wrap" style="border-top:1px dashed var(--border);padding-top:10px;">
-          <label>Bir Sonraki Seans İçin Özel Uzman İsteği (Opsiyonel)
+          <div class="grid-2">
+            <label>Sonraki Seans Tarihi (Opsiyonel)
+              <input id="use-session-next-date" type="date" />
+            </label>
+            <label>Saat (Opsiyonel)
+              <input id="use-session-next-time" type="time" />
+            </label>
+          </div>
+          <label style="margin-top:8px;">Bir Sonraki Seans İçin Özel Uzman İsteği (Opsiyonel)
             <select id="use-session-next-staff-select" data-staff-select="use-session-next-staff-manual"></select>
           </label>
           <input id="use-session-next-staff-manual" class="hidden" style="margin-top:6px;" placeholder="Bir sonraki seans için uzman adını yazın" />
-          <div class="muted small" style="margin-top:4px;">Müşteri bir sonraki seansında farklı veya özel bir uzman istiyorsa buradan kaydedebilirsiniz.</div>
+          <div class="muted small" style="margin-top:4px;">Girilen tarih, saat ve uzman otomatik olarak <strong>Girilecek Seanslar</strong> ekranında görünür.</div>
         </div>
         <button class="btn accent full" type="submit">1 Seans Tamamlandı Olarak İşle</button>
       </form>
     </div>
   </div>
 
-  <!-- MODAL 3B: SET NEXT SESSION SPECIALIST -->
+  <!-- MODAL 3B: SCHEDULE NEXT SESSION & SPECIALIST -->
   <div id="next-staff-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-dialog">
       <div class="modal-toolbar">
-        <h3 style="margin:0;">Sonraki Seans Uzmanı</h3>
+        <h3 style="margin:0;">Sonraki Seansı Planla & Uzman</h3>
         <button type="button" class="btn xs ghost" data-close-modal="next-staff-modal">Kapat</button>
       </div>
       <p id="next-staff-info" class="muted small" style="margin-top:0;"></p>
       <form id="next-staff-form" class="form-stack">
         <input type="hidden" id="next-staff-pkg-id" />
+        <div class="grid-2">
+          <label>Planlanan Tarih (Opsiyonel)
+            <input id="next-staff-date" type="date" />
+          </label>
+          <label>Saat (Opsiyonel)
+            <input id="next-staff-time" type="time" />
+          </label>
+        </div>
         <label>Bir Sonraki Seansa Girecek Uzman
           <select id="next-staff-select" data-staff-select="next-staff-manual"></select>
         </label>
         <input id="next-staff-manual" class="hidden" placeholder="Uzman adını yazın (Örn: Elif Hanım)" />
-        <div class="muted small">Yalnızca bir sonraki seans için geçerlidir; seans işlendiğinde otomatik temizlenir ve paketin genel sorumlu uzmanını bozmaz.</div>
-        <button class="btn primary full" type="submit">Sonraki Seans Uzmanını Kaydet</button>
+        <label>Seans Notu (Opsiyonel)
+          <input id="next-staff-note" placeholder="Örn: Müşteri özellikle Elif Hanım istedi, öğleden sonra gelecek" />
+        </label>
+        <div class="muted small">Yalnızca bir sonraki seans için geçerlidir; seans işlendiğinde otomatik temizlenir ve paketin genel uzmanını bozmaz.</div>
+        <button class="btn primary full" type="submit">Planlamayı Kaydet</button>
       </form>
     </div>
   </div>

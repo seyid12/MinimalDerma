@@ -28,6 +28,10 @@ const state = {
   customerSort: 'priority',
   onlyOverdueCustomers: false,
   customersPage: { items: [], total: 0, offset: 0 },
+  upcomingSessionsFilter: 'all', // all | today | scheduled | unscheduled
+  upcomingSessionsStaff: '',
+  upcomingSessionsSearch: '',
+  upcomingSessionsPage: { items: [], total: 0, counts: { all: 0, today: 0, scheduled: 0, unscheduled: 0 }, offset: 0 },
   installmentFilter: 'overdue', // overdue | open | paid
   installmentsPage: { items: [], total: 0, total_amount: 0, counts: { overdue: 0, open: 0, paid: 0 }, offset: 0 },
   archiveTab: 'packages', // packages | customers
@@ -250,7 +254,7 @@ function renderShell() {
 }
 
 function activateSection(sec) {
-  const allowed = ['customers', 'customer-detail', 'installments', 'archive', 'services'];
+  const allowed = ['customers', 'customer-detail', 'upcoming-sessions', 'installments', 'archive', 'services'];
   const target = allowed.includes(sec) ? sec : 'customers';
   state.section = target;
 
@@ -490,6 +494,31 @@ async function loadCustomersPage() {
   renderCustomersList();
 }
 
+async function loadUpcomingSessionsPage() {
+  if (!state.user) return;
+  const params = new URLSearchParams({
+    filter: state.upcomingSessionsFilter || 'all',
+    limit: String(state.pageSize),
+    offset: String(state.upcomingSessionsPage.offset || 0),
+  });
+  if (state.upcomingSessionsStaff) params.set('staff', state.upcomingSessionsStaff);
+  if (state.upcomingSessionsSearch.trim()) params.set('q', state.upcomingSessionsSearch.trim());
+  const res = await api(`/api/v1/sessions/upcoming?${params.toString()}`).catch(() => null);
+  if (!res) return;
+  const total = Number(res.total ?? (res.items || []).length);
+  if (total > 0 && state.upcomingSessionsPage.offset >= total) {
+    state.upcomingSessionsPage.offset = Math.max(0, Math.floor((total - 1) / state.pageSize) * state.pageSize);
+    return loadUpcomingSessionsPage();
+  }
+  state.upcomingSessionsPage = {
+    items: res.items || [],
+    total,
+    counts: res.counts || { all: 0, today: 0, scheduled: 0, unscheduled: 0 },
+    offset: state.upcomingSessionsPage.offset,
+  };
+  renderUpcomingSessionsTab();
+}
+
 async function loadInstallmentsPage() {
   if (!state.user) return;
   const params = new URLSearchParams({
@@ -569,6 +598,7 @@ async function loadAllData() {
     renderServicesTab();
 
     const tasks = [loadCustomersPage()];
+    if (state.section === 'upcoming-sessions') tasks.push(loadUpcomingSessionsPage());
     if (state.section === 'installments') tasks.push(loadInstallmentsPage());
     if (state.section === 'archive') tasks.push(loadArchivePage());
     await Promise.all(tasks);

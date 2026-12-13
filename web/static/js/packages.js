@@ -561,17 +561,55 @@ function openSaleModal() {
   }
 }
 
+function findSessionTargetPackage(pkgId) {
+  const fromDetail = (state.packages || []).find((p) => p.id === pkgId);
+  if (fromDetail) {
+    const cust = state.customers.find((x) => x.id === fromDetail.customer_id) || state.selectedCustomer;
+    const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
+    return {
+      id: fromDetail.id,
+      customer_id: fromDetail.customer_id,
+      serviceLabel: formatPackageServiceName(fromDetail, svcMap),
+      total_sessions: Number(fromDetail.total_sessions || 0),
+      remaining_sessions: Number(fromDetail.remaining_sessions || 0),
+      assigned_staff_name: fromDetail.assigned_staff_name || '',
+      next_session_staff_name: fromDetail.next_session_staff_name || '',
+      next_session_date: fromDetail.next_session_date || '',
+      next_session_time: fromDetail.next_session_time || '',
+      next_session_note: fromDetail.next_session_note || '',
+      preferred_staff_name: (cust && cust.preferred_staff_name) || '',
+    };
+  }
+  const fromUpcoming = ((state.upcomingSessionsPage && state.upcomingSessionsPage.items) || []).find((u) => u.package_id === pkgId);
+  if (fromUpcoming) {
+    const base = fromUpcoming.service_name || 'Hizmet';
+    const sub = String(fromUpcoming.sub_type || '').trim();
+    return {
+      id: fromUpcoming.package_id,
+      customer_id: fromUpcoming.customer_id,
+      serviceLabel: `${fromUpcoming.customer_name} • ${sub ? `${base} — ${sub}` : base}`,
+      total_sessions: Number(fromUpcoming.total_sessions || 0),
+      remaining_sessions: Number(fromUpcoming.remaining_sessions || 0),
+      assigned_staff_name: fromUpcoming.assigned_staff_name || '',
+      next_session_staff_name: fromUpcoming.next_session_staff_name || '',
+      next_session_date: fromUpcoming.next_session_date || '',
+      next_session_time: fromUpcoming.next_session_time || '',
+      next_session_note: fromUpcoming.next_session_note || '',
+      preferred_staff_name: fromUpcoming.preferred_staff_name || '',
+    };
+  }
+  return null;
+}
+
 function openUseSessionModal(pkgId) {
-  const pkg = state.packages.find((p) => p.id === pkgId);
+  const pkg = findSessionTargetPackage(pkgId);
   if (!pkg) return;
-  const cust = state.customers.find((x) => x.id === pkg.customer_id) || state.selectedCustomer;
-  const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
-  const nextNo = Number(pkg.total_sessions || 0) - Number(pkg.remaining_sessions || 0) + 1;
+  const nextNo = pkg.total_sessions - pkg.remaining_sessions + 1;
   $('#use-session-pkg-id').value = pkg.id;
   $('#use-session-note').value = '';
-  $('#use-session-info').textContent = `${formatPackageServiceName(pkg, svcMap)} — ${nextNo}. seans işlenecek (Kalan: ${pkg.remaining_sessions} → ${pkg.remaining_sessions - 1})`;
+  $('#use-session-info').textContent = `${pkg.serviceLabel} — ${nextNo}. seans işlenecek (Kalan: ${pkg.remaining_sessions} → ${pkg.remaining_sessions - 1})`;
 
-  const defaultStaff = String(pkg.next_session_staff_name || pkg.assigned_staff_name || (cust && cust.preferred_staff_name) || '').trim();
+  const defaultStaff = String(pkg.next_session_staff_name || pkg.assigned_staff_name || pkg.preferred_staff_name || '').trim();
   populateStaffPicker('#use-session-staff-select', '#use-session-staff-manual', defaultStaff, '— Personel seçilmedi —');
   const hint = $('#use-session-staff-hint');
   if (hint) {
@@ -581,8 +619,8 @@ function openUseSessionModal(pkgId) {
     } else if (pkg.assigned_staff_name) {
       hint.textContent = `Bu pakete atanan uzman (${pkg.assigned_staff_name}) otomatik seçildi; isterseniz değiştirebilirsiniz.`;
       hint.classList.remove('hidden');
-    } else if (cust && cust.preferred_staff_name) {
-      hint.textContent = `Müşterinin özel uzman tercihi (${cust.preferred_staff_name}) otomatik seçildi; isterseniz değiştirebilirsiniz.`;
+    } else if (pkg.preferred_staff_name) {
+      hint.textContent = `Müşterinin özel uzman tercihi (${pkg.preferred_staff_name}) otomatik seçildi; isterseniz değiştirebilirsiniz.`;
       hint.classList.remove('hidden');
     } else {
       hint.textContent = '';
@@ -591,10 +629,14 @@ function openUseSessionModal(pkgId) {
   }
 
   const nextWrap = $('#use-session-next-staff-wrap');
-  const hasMoreAfterThis = Number(pkg.remaining_sessions || 0) > 1;
+  const hasMoreAfterThis = pkg.remaining_sessions > 1;
   if (nextWrap) {
     nextWrap.classList.toggle('hidden', !hasMoreAfterThis);
     if (hasMoreAfterThis) {
+      const nd = $('#use-session-next-date');
+      const nt = $('#use-session-next-time');
+      if (nd) nd.value = '';
+      if (nt) nt.value = '';
       populateStaffPicker('#use-session-next-staff-select', '#use-session-next-staff-manual', '', '— Değişiklik yok (Genel tercih geçerli) —');
     }
   }
@@ -602,13 +644,18 @@ function openUseSessionModal(pkgId) {
 }
 
 function openNextStaffModal(pkgId) {
-  const pkg = state.packages.find((p) => p.id === pkgId);
+  const pkg = findSessionTargetPackage(pkgId);
   if (!pkg) return;
-  const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
-  const nextNo = Number(pkg.total_sessions || 0) - Number(pkg.remaining_sessions || 0) + 1;
+  const nextNo = pkg.total_sessions - pkg.remaining_sessions + 1;
   $('#next-staff-pkg-id').value = pkg.id;
-  $('#next-staff-info').textContent = `${formatPackageServiceName(pkg, svcMap)} — Yaklaşan ${nextNo}. seans için özel uzman isteği`;
-  populateStaffPicker('#next-staff-select', '#next-staff-manual', pkg.next_session_staff_name || '', '— Özel istek yok (Temizle) —');
+  $('#next-staff-info').textContent = `${pkg.serviceLabel} — Yaklaşan ${nextNo}. seans planlaması`;
+  const nd = $('#next-staff-date');
+  const nt = $('#next-staff-time');
+  const nn = $('#next-staff-note');
+  if (nd) nd.value = pkg.next_session_date || '';
+  if (nt) nt.value = pkg.next_session_time || '';
+  if (nn) nn.value = pkg.next_session_note || '';
+  populateStaffPicker('#next-staff-select', '#next-staff-manual', pkg.next_session_staff_name || '', '— Özel istek yok (Genel tercih geçerli) —');
   $('#next-staff-modal').classList.remove('hidden');
 }
 
