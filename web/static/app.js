@@ -736,7 +736,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   $('#do-print-btn').addEventListener('click', () => window.print());
-  $('#print-combined-makbuz-btn')?.addEventListener('click', openCombinedCustomerMakbuz);
+  $('#print-combined-makbuz-btn')?.addEventListener('click', () => openCombinedCustomerMakbuz(null));
 
   $('#receipt-download-btn').addEventListener('click', downloadViewingReceipt);
   $('#receipt-delete-btn').addEventListener('click', async () => {
@@ -1233,6 +1233,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const el = e.target.closest('[data-action]');
     if (!el) return;
+    if (el.closest('summary')) e.preventDefault();
     const action = el.dataset.action;
 
     if (action === 'open-customer') {
@@ -1353,6 +1354,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } else if (action === 'print-makbuz') {
       openPaymentMakbuz(el.dataset.id);
+    } else if (action === 'print-rec-combined-makbuz') {
+      openCombinedCustomerMakbuz(el.dataset.recId);
     } else if (action === 'view-receipt') {
       await openReceiptPreview(el.dataset.id);
     } else if (action === 'attach-receipt') {

@@ -100,6 +100,456 @@ function formatPackageServiceName(pkg, svcMap) {
   return sub ? `${base} — ${sub}` : base;
 }
 
+function compareServiceNameTR(aName, bName) {
+  return String(aName || '').localeCompare(String(bName || ''), 'tr', { sensitivity: 'base' });
+}
+
+function buildCustomerPackageGroups(pkgs, receivables, svcMap) {
+  const groups = [];
+  const seenBundles = new Map();
+  for (const p of pkgs || []) {
+    if (p.bundle_id) {
+      if (seenBundles.has(p.bundle_id)) {
+        seenBundles.get(p.bundle_id).items.push(p);
+      } else {
+        const grp = { key: `bundle:${p.bundle_id}`, bundleId: p.bundle_id, items: [p] };
+        seenBundles.set(p.bundle_id, grp);
+        groups.push(grp);
+      }
+    } else {
+      groups.push({ key: `pkg:${p.id}`, bundleId: null, items: [p] });
+    }
+  }
+
+  for (const grp of groups) {
+    grp.items.sort((a, b) => {
+      const cmp = compareServiceNameTR(formatPackageServiceName(a, svcMap), formatPackageServiceName(b, svcMap));
+      if (cmp !== 0) return cmp;
+      return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    });
+    grp.pkgIds = new Set(grp.items.map((p) => p.id));
+    grp.receivable = (receivables || []).find(
+      (r) => r.status !== 'cancelled' && ((grp.bundleId && r.bundle_id === grp.bundleId) || grp.items.some((p) => r.package_id === p.id))
+    ) || null;
+    grp.createdAt = grp.items.reduce((min, p) => (!min || String(p.created_at || '') < min ? String(p.created_at || '') : min), '');
+    grp.dateLabel = grp.createdAt ? new Date(grp.createdAt).toLocaleDateString('tr-TR') : '';
+    grp.title = grp.items.length > 1
+      ? `Hizmet Paketi (${grp.items.length} Hizmet)`
+      : formatPackageServiceName(grp.items[0], svcMap);
+    const prods = grp.receivable && Array.isArray(grp.receivable.product_items) ? grp.receivable.product_items : [];
+    grp.products = prods;
+    const prodSum = prods.reduce((acc, pr) => acc + Number(pr.total_price || 0), 0);
+    grp.totalPrice = grp.items.reduce((acc, p) => acc + Number(p.package_price || 0), 0) + prodSum;
+    grp.totalSessions = grp.items.reduce((acc, p) => acc + Number(p.total_sessions || 0), 0);
+    grp.remainingSessions = grp.items.reduce((acc, p) => acc + Number(p.remaining_sessions || 0), 0);
+  }
+
+  groups.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return groups;
+}
+
+function buildReceivableDisplayMeta(rec, allCustPkgs, svcMap) {
+  if (!rec) {
+    return {
+      title: 'Diğer İşlemler',
+      dateLabel: '',
+      isProductOnly: false,
+      servicePills: [],
+      productPills: [],
+      createdAt: '',
+    };
+  }
+  const linkedPkgs = (allCustPkgs || [])
+    .filter((p) => (rec.bundle_id && p.bundle_id === rec.bundle_id) || (rec.package_id && p.id === rec.package_id))
+    .sort((a, b) => compareServiceNameTR(formatPackageServiceName(a, svcMap), formatPackageServiceName(b, svcMap)));
+  const isProductOnly = !rec.bundle_id && !rec.package_id;
+  const prods = Array.isArray(rec.product_items) ? rec.product_items : [];
+  const productPills = prods.map((pr) => (pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name));
+  const servicePills = linkedPkgs.map((p) => {
+    const nm = formatPackageServiceName(p, svcMap);
+    return Number(p.total_sessions || 0) > 0 ? `${nm} (${p.total_sessions} Seans)` : nm;
+  });
+
+  let title = '';
+  if (isProductOnly) {
+    const clean = String(rec.description || 'Ürün Satışı').replace(/^Ürün:\s*/i, '');
+    title = `Ürün Satışı • ${clean}`;
+  } else if (linkedPkgs.length > 1) {
+    title = `Hizmet Paketi (${linkedPkgs.length} Hizmet)`;
+  } else if (linkedPkgs.length === 1) {
+    title = formatPackageServiceName(linkedPkgs[0], svcMap);
+  } else {
+    title = String(rec.description || 'Hizmet Paketi');
+  }
+
+  return {
+    title,
+    dateLabel: rec.created_at ? new Date(rec.created_at).toLocaleDateString('tr-TR') : '',
+    isProductOnly,
+    servicePills,
+    productPills,
+    createdAt: rec.created_at || '',
+  };
+}
+
+function classifyFormForArchive(form, customerId, allCustPkgs, allCustRecs, archivedPkgIds, archivedRecIds, services, hasActivePackages, hasArchivedPackages) {
+  const pkgToGroupKey = (pkg) => (pkg.bundle_id ? `bundle:${pkg.bundle_id}` : `pkg:${pkg.id}`);
+
+  if (form.form_type === 'installment_contract' || form.form_type === 'laser_tracking' || form.form_type === 'skincare_tracking') {
+    const scope = typeof resolveFormScope === 'function'
+      ? resolveFormScope(form.form_type, form, customerId, allCustPkgs, allCustRecs, services)
+      : { pkgs: [], recs: [], explicit: false };
+    if (scope.pkgs && scope.pkgs.length > 0) {
+      const allArchived = scope.pkgs.every((p) => archivedPkgIds.has(p.id));
+      const latestPkg = [...scope.pkgs].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+      return { isArchived: allArchived, groupKey: latestPkg ? pkgToGroupKey(latestPkg) : 'general' };
+    }
+    if (scope.recs && scope.recs.length > 0) {
+      const allArchived = scope.recs.every((r) => archivedRecIds.has(r.id));
+      const r0 = scope.recs[0];
+      const gk = r0.bundle_id ? `bundle:${r0.bundle_id}` : r0.package_id ? `pkg:${r0.package_id}` : 'general';
+      return { isArchived: allArchived, groupKey: gk };
+    }
+    if (!hasActivePackages && hasArchivedPackages) {
+      return { isArchived: true, groupKey: 'general' };
+    }
+    return { isArchived: false, groupKey: null };
+  }
+
+  if (form.form_type === 'epilation_risk_consent' || form.form_type === 'skincare_risk_consent' || form.form_type === 'pmu_consent') {
+    const catPkgs = typeof filterPackagesByFormCategory === 'function'
+      ? filterPackagesByFormCategory(form.form_type, allCustPkgs, services)
+      : allCustPkgs;
+    const activeInCat = catPkgs.filter((p) => !archivedPkgIds.has(p.id));
+    const archivedInCat = catPkgs.filter((p) => archivedPkgIds.has(p.id));
+    if (activeInCat.length === 0 && (archivedInCat.length > 0 || (!hasActivePackages && hasArchivedPackages))) {
+      if (archivedInCat.length > 0) {
+        const latest = [...archivedInCat].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+        return { isArchived: true, groupKey: pkgToGroupKey(latest) };
+      }
+      return { isArchived: true, groupKey: 'general' };
+    }
+    return { isArchived: false, groupKey: null };
+  }
+
+  if (!hasActivePackages && hasArchivedPackages) {
+    return { isArchived: true, groupKey: 'general' };
+  }
+  return { isArchived: false, groupKey: null };
+}
+
+function renderPaymentTxRowHTML(tx) {
+  const dt = new Date(tx.created_at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+  const methods = (tx.splits || []).map((sp) => METHOD_LABELS[sp.method] || sp.method).join(' + ') || 'Ödeme';
+  const isRefund = tx.tx_type === 'refund';
+  return `
+    <div class="inst-row">
+      <div>
+        <strong>${isRefund ? '-' : '+'}${formatMoney(tx.total_amount)}</strong>
+        ${isRefund ? '<span class="badge cancelled" style="margin-left:6px;">İade</span>' : ''}
+        <span class="badge neutral" style="margin-left:6px;">${escapeHTML(methods)}</span>
+        <div class="muted small">${escapeHTML(dt)}${tx.note ? ' • ' + escapeHTML(tx.note) : ''}</div>
+      </div>
+      <div class="pill-row">
+        ${!isRefund ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(tx.id)}">Makbuz</button>` : ''}
+        ${!isRefund
+          ? (tx.has_receipt
+            ? `<button type="button" class="btn xs primary" data-action="view-receipt" data-id="${escapeHTML(tx.id)}">Dekont</button>`
+            : `<button type="button" class="btn xs ghost" data-action="attach-receipt" data-id="${escapeHTML(tx.id)}">+ Dekont</button>`)
+          : ''}
+        ${!isRefund
+          ? `<button type="button" class="btn xs danger-outline" data-action="open-refund-payment" data-id="${escapeHTML(tx.id)}">İade / Geri Al</button>`
+          : `<button type="button" class="btn xs danger-outline" data-action="undo-payment" data-id="${escapeHTML(tx.id)}">İadeyi Sil</button>`}
+      </div>
+    </div>`;
+}
+
+function renderSessionRowHTML(s, includeBulkCb = true) {
+  const dt = new Date(s.performed_at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+  const zTxt = s.zone_names && s.zone_names.length ? ` • ${s.zone_names.join(', ')}` : '';
+  return `
+    <div class="inst-row">
+      <div class="row-check-wrap">
+        ${includeBulkCb ? `<input type="checkbox" class="bulk-cb" data-bulk-item="detail-sessions" value="${escapeHTML(s.id)}" />` : ''}
+        <div>
+          <span class="badge neutral">${s.session_no}. Seans / ${s.total_sessions}</span>
+          <span class="muted small" style="margin-left:6px;">${escapeHTML(dt)}${escapeHTML(zTxt)}</span>
+          ${s.note ? `<div class="muted small" style="margin-top:2px;">Not: ${escapeHTML(s.note)}</div>` : ''}
+        </div>
+      </div>
+      <div class="pill-row">
+        <button type="button" class="btn xs ghost" data-action="edit-session" data-id="${escapeHTML(s.id)}">Düzenle</button>
+        <button type="button" class="btn xs danger-outline" data-action="delete-session" data-id="${escapeHTML(s.id)}">Sil</button>
+      </div>
+    </div>`;
+}
+
+function renderFormRowHTML(f, includeBulkCb = true) {
+  const def = window.SalonForms.getFormDef(f.form_type);
+  const dt = new Date(f.updated_at || f.created_at).toLocaleDateString('tr-TR');
+  const badge = f.status === 'signed'
+    ? '<span class="badge confirmed">İmzalandı</span>'
+    : '<span class="badge neutral">Taslak</span>';
+  return `
+    <div class="inst-row">
+      <div class="row-check-wrap">
+        ${includeBulkCb ? `<input type="checkbox" class="bulk-cb" data-bulk-item="detail-forms" value="${escapeHTML(f.id)}" />` : ''}
+        <div>
+          <strong>${escapeHTML(f.title || def.short)}</strong>
+          <div class="muted small">${escapeHTML(dt)} ${badge}</div>
+        </div>
+      </div>
+      <div class="pill-row">
+        <button type="button" class="btn xs ghost" data-action="edit-form" data-id="${escapeHTML(f.id)}">Aç</button>
+        <button type="button" class="btn xs primary" data-action="print-form" data-id="${escapeHTML(f.id)}">Yazdır</button>
+        <button type="button" class="btn xs danger-outline" data-action="delete-form" data-id="${escapeHTML(f.id)}">Sil</button>
+      </div>
+    </div>`;
+}
+
+function renderServicesMetaBarHTML(meta) {
+  const pills = [];
+  for (const s of meta.servicePills || []) {
+    pills.push(`<span class="grouped-svc-pill">${escapeHTML(s)}</span>`);
+  }
+  for (const pr of meta.productPills || []) {
+    pills.push(`<span class="grouped-svc-pill">Ürün: ${escapeHTML(pr)}</span>`);
+  }
+  if (!pills.length) return '';
+  return `<div class="grouped-box-services">${pills.join('')}</div>`;
+}
+
+function renderGroupedInstallmentsHTML(instList, recById, allCustPkgs, svcMap) {
+  if (!instList.length) {
+    return '<div class="muted small">Aktif taksit veya borç bulunmuyor.</div>';
+  }
+  const byRec = new Map();
+  for (const inst of instList) {
+    const key = inst.receivable_id || 'other';
+    if (!byRec.has(key)) byRec.set(key, []);
+    byRec.get(key).push(inst);
+  }
+
+  const groups = Array.from(byRec.entries()).map(([recId, items]) => {
+    items.sort((a, b) => {
+      const noDiff = Number(a.installment_no || 0) - Number(b.installment_no || 0);
+      if (noDiff !== 0) return noDiff;
+      return (a.due_date || '9999').localeCompare(b.due_date || '9999');
+    });
+    const rec = recById.get(recId) || null;
+    const meta = buildReceivableDisplayMeta(rec, allCustPkgs, svcMap);
+    const hasUrgent = items.some((i) => i.is_due_or_overdue);
+    const openRem = items.reduce((acc, i) => acc + (i.status === 'paid' ? 0 : Number(i.remaining || 0)), 0);
+    const earliestOpenDue = items.filter((i) => i.status !== 'paid').map((i) => i.due_date || '9999').sort()[0] || '9999';
+    return { recId, rec, meta, items, hasUrgent, openRem, earliestOpenDue };
+  });
+
+  groups.sort((a, b) => {
+    if (a.hasUrgent !== b.hasUrgent) return a.hasUrgent ? -1 : 1;
+    if ((a.openRem > 0.005) !== (b.openRem > 0.005)) return a.openRem > 0.005 ? -1 : 1;
+    const dueCmp = a.earliestOpenDue.localeCompare(b.earliestOpenDue);
+    if (dueCmp !== 0) return dueCmp;
+    return String(b.meta.createdAt || '').localeCompare(String(a.meta.createdAt || ''));
+  });
+
+  return groups.map((g) => {
+    const showServicesStrip = g.meta.servicePills.length > 1 || g.meta.productPills.length > 0;
+    const statusBadge = g.openRem > 0.005
+      ? `<span class="badge ${g.hasUrgent ? 'overdue' : 'pending'}">Kalan ${formatMoney(g.openRem)}</span>`
+      : '<span class="badge paid">Ödendi</span>';
+    const rowsHTML = g.items.map((inst) => {
+      let badge = '<span class="badge neutral">Bekliyor</span>';
+      let rowCls = '';
+      if (inst.status === 'paid') {
+        badge = '<span class="badge paid">Ödendi</span>';
+        rowCls = 'paid';
+      } else if (inst.is_overdue) {
+        badge = `<span class="badge overdue">GECİKMİŞ (${inst.overdue_days} gün)</span>`;
+        rowCls = 'overdue';
+      } else if (inst.is_due_today) {
+        badge = '<span class="badge pending">BUGÜN ÖDEME GÜNÜ</span>';
+        rowCls = 'due-today';
+      }
+
+      const canPay = inst.status !== 'paid' && inst.remaining > 0;
+      const partialInfo = inst.paid_amount > 0 && inst.status !== 'paid'
+        ? `${formatMoney(inst.paid_amount)} ödendi / ${formatMoney(inst.amount)}`
+        : '';
+      const instKey = inst.installment_id ? `inst:${inst.installment_id}` : `rec:${inst.receivable_id}`;
+      return `
+        <div class="inst-row ${rowCls}">
+          <div class="row-check-wrap">
+            <input type="checkbox" class="bulk-cb" data-bulk-item="detail-installments" value="${escapeHTML(instKey)}" />
+            <div>
+              <strong>#${inst.installment_no} • ${inst.due_date ? escapeHTML(formatDateTR(inst.due_date)) : 'Vadesiz'}</strong>
+              ${partialInfo ? `<div class="muted small">${escapeHTML(partialInfo)}</div>` : ''}
+            </div>
+          </div>
+          <div class="pill-row">
+            <strong>${formatMoney(inst.status === 'paid' ? inst.amount : inst.remaining)}</strong>
+            ${badge}
+            ${canPay ? `<button type="button" class="btn xs primary" data-action="open-pay" data-rec-id="${escapeHTML(inst.receivable_id)}" data-amount="${inst.remaining}" data-rec-rem="${inst.receivable_remaining}" data-label="${escapeHTML(inst.description)} (#${inst.installment_no})">Ödeme Al</button>` : ''}
+            ${canPay && inst.installment_id ? `<button type="button" class="btn xs ghost" data-action="edit-installment" data-inst-id="${escapeHTML(inst.installment_id)}" data-due="${escapeHTML(inst.due_date || '')}" data-amount="${inst.amount}" data-label="${escapeHTML(inst.description)} (#${inst.installment_no})">Düzenle</button>` : ''}
+            <button type="button" class="btn xs danger-outline" data-action="delete-installment" data-inst-id="${escapeHTML(inst.installment_id || '')}" data-rec-id="${escapeHTML(inst.receivable_id)}">Sil</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    return `
+      <div class="grouped-box">
+        <div class="grouped-box-head">
+          <div class="grouped-box-title">
+            <span>${escapeHTML(g.meta.title)}</span>
+            ${g.meta.dateLabel ? `<span class="muted small" style="font-weight:400;">• ${escapeHTML(g.meta.dateLabel)}</span>` : ''}
+          </div>
+          <div class="pill-row">
+            ${statusBadge}
+          </div>
+        </div>
+        ${showServicesStrip ? renderServicesMetaBarHTML(g.meta) : ''}
+        <div class="grouped-box-body">${rowsHTML}</div>
+      </div>`;
+  }).join('');
+}
+
+function renderGroupedPaymentsHTML(txList, recById, allCustPkgs, svcMap) {
+  if (!txList.length) {
+    return '<div class="muted small">Aktif tahsilat kaydı yok. Ödeme aldığınızda pakete göre gruplanmış olarak burada görünür.</div>';
+  }
+  const byRec = new Map();
+  for (const tx of txList) {
+    const key = tx.receivable_id || 'other';
+    if (!byRec.has(key)) byRec.set(key, []);
+    byRec.get(key).push(tx);
+  }
+
+  const groups = Array.from(byRec.entries()).map(([recId, items]) => {
+    items.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const rec = recById.get(recId) || null;
+    const meta = buildReceivableDisplayMeta(rec, allCustPkgs, svcMap);
+    const netPaid = items.reduce((acc, t) => acc + (t.tx_type === 'refund' ? -Number(t.total_amount || 0) : Number(t.total_amount || 0)), 0);
+    const collectionCount = items.filter((t) => t.tx_type !== 'refund').length;
+    const latestAt = items[0] ? String(items[0].created_at || '') : '';
+    return { recId, rec, meta, items, netPaid, collectionCount, latestAt };
+  });
+
+  groups.sort((a, b) => String(b.latestAt || '').localeCompare(String(a.latestAt || '')));
+
+  return groups.map((g) => {
+    const showServicesStrip = g.meta.servicePills.length > 1 || g.meta.productPills.length > 0;
+    return `
+      <div class="grouped-box">
+        <div class="grouped-box-head">
+          <div class="grouped-box-title">
+            <span>${escapeHTML(g.meta.title)}</span>
+            ${g.meta.dateLabel ? `<span class="muted small" style="font-weight:400;">• ${escapeHTML(g.meta.dateLabel)}</span>` : ''}
+          </div>
+          <div class="pill-row">
+            <span class="badge confirmed">Ödenen ${formatMoney(Math.max(0, g.netPaid))}</span>
+            ${g.rec && g.collectionCount > 1 ? `<button type="button" class="btn xs ghost" data-action="print-rec-combined-makbuz" data-rec-id="${escapeHTML(g.rec.id)}">Toplam Makbuz</button>` : ''}
+          </div>
+        </div>
+        ${showServicesStrip ? renderServicesMetaBarHTML(g.meta) : ''}
+        <div class="grouped-box-body">${g.items.map(renderPaymentTxRowHTML).join('')}</div>
+      </div>`;
+  }).join('');
+}
+
+function renderGroupedSessionsHTML(sessionsList, pkgGroups, pkgById, svcMap, includeBulkCb = true) {
+  if (!sessionsList.length) {
+    return '<div class="muted small">Henüz işlenmiş seans kaydı yok. Paketten "+ Seans İşle" dediğinizde pakete ve hizmete göre sıralanarak burada görünür.</div>';
+  }
+  const groupByPkgId = new Map();
+  for (const grp of pkgGroups || []) {
+    for (const p of grp.items) {
+      groupByPkgId.set(p.id, grp);
+    }
+  }
+
+  const byPkgGroup = new Map();
+  for (const s of sessionsList) {
+    const grp = groupByPkgId.get(s.package_id) || null;
+    const key = grp ? grp.key : `pkg:${s.package_id || 'other'}`;
+    if (!byPkgGroup.has(key)) {
+      const fallbackPkg = pkgById.get(s.package_id) || null;
+      byPkgGroup.set(key, {
+        key,
+        grp,
+        title: grp ? grp.title : (fallbackPkg ? formatPackageServiceName(fallbackPkg, svcMap) : (s.service_name || 'Hizmet')),
+        dateLabel: grp ? grp.dateLabel : (fallbackPkg && fallbackPkg.created_at ? new Date(fallbackPkg.created_at).toLocaleDateString('tr-TR') : ''),
+        createdAt: grp ? grp.createdAt : (fallbackPkg ? (fallbackPkg.created_at || '') : (s.performed_at || '')),
+        byServicePkg: new Map(),
+      });
+    }
+    const bucket = byPkgGroup.get(key);
+    const svcKey = s.package_id || s.service_name || 'svc';
+    if (!bucket.byServicePkg.has(svcKey)) {
+      const pObj = pkgById.get(s.package_id) || null;
+      bucket.byServicePkg.set(svcKey, {
+        serviceLabel: pObj ? formatPackageServiceName(pObj, svcMap) : (s.service_name || 'Hizmet'),
+        totalSessions: pObj ? Number(pObj.total_sessions || s.total_sessions || 0) : Number(s.total_sessions || 0),
+        items: [],
+      });
+    }
+    bucket.byServicePkg.get(svcKey).items.push(s);
+  }
+
+  const orderedGroups = Array.from(byPkgGroup.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+  return orderedGroups.map((bucket) => {
+    const serviceList = Array.from(bucket.byServicePkg.values()).sort((a, b) => compareServiceNameTR(a.serviceLabel, b.serviceLabel));
+    for (const svc of serviceList) {
+      svc.items.sort((a, b) => {
+        const noDiff = Number(a.session_no || 0) - Number(b.session_no || 0);
+        if (noDiff !== 0) return noDiff;
+        return String(a.performed_at || '').localeCompare(String(b.performed_at || ''));
+      });
+    }
+    const isMultiService = (bucket.grp && bucket.grp.items.length > 1) || serviceList.length > 1;
+    const totalDone = serviceList.reduce((acc, sv) => acc + sv.items.length, 0);
+
+    if (!isMultiService && serviceList.length === 1) {
+      const sv = serviceList[0];
+      return `
+        <div class="grouped-box">
+          <div class="grouped-box-head">
+            <div class="grouped-box-title">
+              <span>${escapeHTML(sv.serviceLabel)}</span>
+              ${bucket.dateLabel ? `<span class="muted small" style="font-weight:400;">• ${escapeHTML(bucket.dateLabel)}</span>` : ''}
+            </div>
+            <span class="badge neutral">${sv.items.length} / ${sv.totalSessions || sv.items.length} seans</span>
+          </div>
+          <div class="grouped-box-body">
+            ${sv.items.map((s) => renderSessionRowHTML(s, includeBulkCb)).join('')}
+          </div>
+        </div>`;
+    }
+
+    const subGroupsHTML = serviceList.map((sv) => `
+      <div class="service-subgroup">
+        <div class="service-subgroup-head">
+          <span>${escapeHTML(sv.serviceLabel)}</span>
+          <span class="badge neutral">${sv.items.length} / ${sv.totalSessions || sv.items.length} seans</span>
+        </div>
+        <div class="service-subgroup-body">
+          ${sv.items.map((s) => renderSessionRowHTML(s, includeBulkCb)).join('')}
+        </div>
+      </div>`).join('');
+
+    return `
+      <div class="grouped-box">
+        <div class="grouped-box-head">
+          <div class="grouped-box-title">
+            <span>${escapeHTML(bucket.title)}</span>
+            ${bucket.dateLabel ? `<span class="muted small" style="font-weight:400;">• ${escapeHTML(bucket.dateLabel)}</span>` : ''}
+          </div>
+          <span class="badge neutral">${totalDone} işlenen seans</span>
+        </div>
+        <div class="grouped-box-body">${subGroupsHTML}</div>
+      </div>`;
+  }).join('');
+}
+
 async function openCustomerDetail(customerId) {
   state.selectedCustomerId = customerId;
   activateSection('customer-detail');
@@ -135,11 +585,27 @@ async function renderCustomerDetail(customerId) {
 
   const svcMap = Object.fromEntries(state.services.map((s) => [s.id, s.name]));
   const allCustPkgs = state.packages.filter((p) => p.customer_id === customerId && p.status !== 'cancelled_settled' && p.status !== 'transferred');
-  const activePkgs = allCustPkgs.filter((p) => !isPackageArchived(p));
-  const archivedPkgs = allCustPkgs.filter((p) => isPackageArchived(p));
+  const allCustRecs = state.receivables.filter((r) => r.customer_id === customerId && r.status !== 'cancelled');
+  const pkgById = new Map(allCustPkgs.map((p) => [p.id, p]));
+  const recById = new Map(allCustRecs.map((r) => [r.id, r]));
+
+  const archPkgIds = archivedPackageIdSet();
+  const activePkgs = allCustPkgs.filter((p) => !archPkgIds.has(p.id));
+  const archivedPkgs = allCustPkgs.filter((p) => archPkgIds.has(p.id));
+  const hasActivePackages = activePkgs.length > 0;
+  const hasArchivedPackages = archivedPkgs.length > 0;
+  const customerFullyArchived = !hasActivePackages && hasArchivedPackages && Number(c.remaining_balance || 0) <= 0.001;
+
+  const archRecIds = new Set(
+    allCustRecs.filter((r) => isReceivableArchived(r, archPkgIds, customerFullyArchived)).map((r) => r.id)
+  );
+
+  const activePkgGroups = buildCustomerPackageGroups(activePkgs, allCustRecs, svcMap);
+  const archivedPkgGroups = buildCustomerPackageGroups(archivedPkgs, allCustRecs, svcMap);
+  const allPkgGroups = [...activePkgGroups, ...archivedPkgGroups];
+
   const custInsts = allInstallmentsFlat()
-    .filter((i) => i.customer_id === customerId && i.status !== 'cancelled' && !i.is_archived)
-    .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'));
+    .filter((i) => i.customer_id === customerId && i.status !== 'cancelled' && !i.is_archived);
   const overdueInsts = custInsts.filter((i) => i.is_overdue);
   const dueTodayInsts = custInsts.filter((i) => i.is_due_today);
   const urgentInsts = custInsts.filter((i) => i.is_due_or_overdue);
@@ -163,18 +629,24 @@ async function renderCustomerDetail(customerId) {
     detailBadge.className = 'badge cancelled hidden';
   }
 
-  $('#detail-kpi-sessions').textContent = `${Number(c.remaining_sessions || 0)} / ${Number(c.total_sessions || 0)}`;
+  const activeRemSess = activePkgs.reduce((acc, p) => acc + Number(p.remaining_sessions || 0), 0);
+  const activeTotSess = activePkgs.reduce((acc, p) => acc + Number(p.total_sessions || 0), 0);
+  $('#detail-kpi-sessions').textContent = `${activeRemSess} / ${activeTotSess}`;
   $('#detail-kpi-debt').textContent = formatMoney(c.remaining_balance || 0);
   $('#detail-kpi-overdue').textContent = formatMoney(urgentSum);
   $('#detail-kpi-overdue-card').classList.toggle('alert-card', urgentSum > 0);
 
-  // Packages list (active only; finished & fully paid packages move to Archive card below)
-  const renderPkgRow = (p) => {
+  // Active packages list (finished & fully paid packages move cleanly to Archive below)
+  const renderPkgRow = (p, linkedRec) => {
     const used = Math.max(0, Number(p.total_sessions || 0) - Number(p.remaining_sessions || 0));
     const pct = p.total_sessions > 0 ? Math.min(100, Math.round((used / p.total_sessions) * 100)) : 0;
     const zonesTxt = p.zone_names && p.zone_names.length ? p.zone_names.join(', ') : '';
     const canUse = p.status === 'active' && Number(p.remaining_sessions || 0) > 0;
     const priceTxt = Number(p.package_price || 0) > 0 ? ` • ${formatMoney(p.package_price)}` : '';
+    const recHasDebt = linkedRec && Number(linkedRec.remaining_balance || 0) > 0.001;
+    const doneBadge = p.remaining_sessions === 0
+      ? (recHasDebt ? '<span class="badge pending">Ödeme Bekliyor</span>' : '<span class="badge confirmed">Seans Tamamlandı</span>')
+      : `<span class="badge pending">${escapeHTML(p.status)}</span>`;
     return `
       <div class="pkg-card-top">
         <div class="row-check-wrap">
@@ -188,7 +660,7 @@ async function renderCustomerDetail(customerId) {
         <div class="pill-row">
           ${canUse
             ? `<button type="button" class="btn xs accent" data-action="open-use-session" data-id="${escapeHTML(p.id)}">+ Seans İşle</button>`
-            : `<span class="badge pending">${p.remaining_sessions === 0 ? 'Ödeme Bekliyor' : escapeHTML(p.status)}</span>`}
+            : doneBadge}
           <button type="button" class="btn xs ghost" data-action="edit-package" data-id="${escapeHTML(p.id)}">Düzenle</button>
           <button type="button" class="btn xs danger-outline" data-action="delete-package" data-id="${escapeHTML(p.id)}">Sil</button>
         </div>
@@ -196,25 +668,6 @@ async function renderCustomerDetail(customerId) {
       <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>`;
   };
 
-  const pkgGroups = [];
-  const seenBundles = new Map();
-  for (const p of activePkgs) {
-    if (p.bundle_id) {
-      if (seenBundles.has(p.bundle_id)) {
-        seenBundles.get(p.bundle_id).items.push(p);
-      } else {
-        const grp = { bundleId: p.bundle_id, items: [p] };
-        seenBundles.set(p.bundle_id, grp);
-        pkgGroups.push(grp);
-      }
-    } else {
-      pkgGroups.push({ bundleId: null, items: [p] });
-    }
-  }
-
-  const findLinkedReceivableForGroup = (grp) => state.receivables.find(
-    (r) => r.status !== 'cancelled' && ((grp.bundleId && r.bundle_id === grp.bundleId) || grp.items.some((p) => r.package_id === p.id))
-  );
   const renderBundledProductsFooter = (rec) => {
     const prods = rec && Array.isArray(rec.product_items) ? rec.product_items : [];
     if (!prods.length) return '';
@@ -223,49 +676,51 @@ async function renderCustomerDetail(customerId) {
   };
 
   const pkgBox = $('#detail-packages-list');
-  pkgBox.innerHTML = pkgGroups.length
-    ? pkgGroups.map((grp) => {
-        const linkedRec = findLinkedReceivableForGroup(grp);
+  pkgBox.innerHTML = activePkgGroups.length
+    ? activePkgGroups.map((grp) => {
+        const linkedRec = grp.receivable;
         const prodFooter = renderBundledProductsFooter(linkedRec);
         if (grp.items.length === 1) {
-          return `<div class="pkg-card">${renderPkgRow(grp.items[0])}${prodFooter}</div>`;
+          return `<div class="pkg-card">${renderPkgRow(grp.items[0], linkedRec)}${prodFooter}</div>`;
         }
-        const prodsSum = (linkedRec && Array.isArray(linkedRec.product_items) ? linkedRec.product_items : [])
-          .reduce((acc, pr) => acc + Number(pr.total_price || 0), 0);
-        const bundleSum = grp.items.reduce((acc, x) => acc + Number(x.package_price || 0), 0) + prodsSum;
         return `
           <div class="pkg-card bundle-card">
             <div class="bundle-head">
               <div>
                 <strong>Hizmet Paketi</strong>
                 <span class="badge neutral" style="margin-left:6px;">${grp.items.length} Hizmet</span>
-                ${bundleSum > 0 ? `<span class="muted small" style="margin-left:8px;">Toplam <strong>${formatMoney(bundleSum)}</strong></span>` : ''}
+                ${grp.totalPrice > 0 ? `<span class="muted small" style="margin-left:8px;">Toplam <strong>${formatMoney(grp.totalPrice)}</strong></span>` : ''}
               </div>
               <div class="pill-row">
                 <button type="button" class="btn xs ghost" data-action="edit-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Paketi Düzenle</button>
                 <button type="button" class="btn xs danger-outline" data-action="delete-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Paketi Sil</button>
               </div>
             </div>
-            ${grp.items.map((p) => `<div class="bundle-item-row">${renderPkgRow(p)}</div>`).join('')}
+            ${grp.items.map((p) => `<div class="bundle-item-row">${renderPkgRow(p, linkedRec)}</div>`).join('')}
             ${prodFooter}
           </div>`;
       }).join('')
-    : `<div class="muted small">${archivedPkgs.length > 0 ? 'Aktif paket yok. Tamamlanan paketler aşağıdaki Arşiv bölümünde yer alır.' : 'Bu müşteriye henüz paket tanımlanmamış. "+ Paket & Taksit Ekle" ile başlayın.'}</div>`;
+    : `<div class="muted small">${archivedPkgGroups.length > 0 ? 'Aktif paket yok. Tamamlanan paketler tüm ödeme, seans ve form geçmişiyle aşağıdaki Arşiv bölümünde yer alır.' : 'Bu müşteriye henüz paket tanımlanmamış. "+ Paket & Taksit Ekle" ile başlayın.'}</div>`;
 
-  // Product sales list (separate card right above Installments & Payments)
+  // Active Product sales list (excludes archived packages' bundled products; when customer is fully archived, moves standalone paid products to Archive too)
+  const archivedStandaloneProdRecs = [];
   const prodSalesBox = $('#detail-products-list');
   if (prodSalesBox) {
-    const standaloneSales = state.receivables
-      .filter((r) => r.customer_id === customerId && !r.package_id && !r.bundle_id && r.status !== 'cancelled')
-      .map((r) => ({ kind: 'standalone', rec: r, createdAt: r.created_at || '' }));
-    const bundledSales = state.receivables
-      .filter((r) => r.customer_id === customerId && (r.package_id || r.bundle_id) && r.status !== 'cancelled' && Array.isArray(r.product_items) && r.product_items.length > 0)
-      .map((r) => ({ kind: 'bundled', rec: r, createdAt: r.created_at || '' }));
-    const allProdEntries = [...standaloneSales, ...bundledSales]
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    const activeProdEntries = [];
+    for (const r of allCustRecs) {
+      const isStandalone = !r.package_id && !r.bundle_id;
+      const isBundled = (r.package_id || r.bundle_id) && Array.isArray(r.product_items) && r.product_items.length > 0;
+      if (!isStandalone && !isBundled) continue;
+      if (archRecIds.has(r.id)) {
+        if (isStandalone) archivedStandaloneProdRecs.push(r);
+        continue;
+      }
+      activeProdEntries.push({ kind: isStandalone ? 'standalone' : 'bundled', rec: r, createdAt: r.created_at || '' });
+    }
+    activeProdEntries.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
-    prodSalesBox.innerHTML = allProdEntries.length
-      ? allProdEntries.map(({ kind, rec: r }) => {
+    prodSalesBox.innerHTML = activeProdEntries.length
+      ? activeProdEntries.map(({ kind, rec: r }) => {
           const dt = r.created_at ? new Date(r.created_at).toLocaleDateString('tr-TR') : '';
           const rem = Math.max(0, Number(r.remaining_balance ?? (Number(r.total_amount || 0) - (Number(r.paid_amount || 0) - Number(r.refunded_amount || 0)))));
           const paid = Math.max(0, Number(r.paid_amount || 0) - Number(r.refunded_amount || 0));
@@ -276,12 +731,13 @@ async function renderCustomerDetail(customerId) {
             const items = r.product_items || [];
             const prodTitle = items.map((pr) => (pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name)).join(' + ');
             const prodTotal = items.reduce((acc, pr) => acc + Number(pr.total_price || 0), 0);
+            const recMeta = buildReceivableDisplayMeta(r, allCustPkgs, svcMap);
             return `
               <div class="inst-row ${isPaid ? 'paid' : ''}">
                 <div>
                   <strong>${escapeHTML(prodTitle)}</strong>
                   <span class="badge neutral" style="margin-left:6px;">Paket İçi</span>
-                  <div class="muted small">${dt ? escapeHTML(dt) + ' • ' : ''}Paket taksitlerine dahil</div>
+                  <div class="muted small">${dt ? escapeHTML(dt) + ' • ' : ''}${escapeHTML(recMeta.title)}</div>
                 </div>
                 <div class="pill-row">
                   <strong>${formatMoney(prodTotal)}</strong>
@@ -313,160 +769,241 @@ async function renderCustomerDetail(customerId) {
               </div>
             </div>`;
         }).join('')
-      : '<div class="muted small">Bu müşteriye kayıtlı ürün satışı yok. "+ Ürün Sat" ile peşin veya taksitli ürün satabilirsiniz.</div>';
+      : `<div class="muted small">${archivedStandaloneProdRecs.length > 0 ? 'Aktif ürün satışı yok. Tamamlanan ürün satışları aşağıdaki Arşiv bölümünde yer alır.' : 'Bu müşteriye kayıtlı ürün satışı yok. "+ Ürün Sat" ile peşin veya taksitli ürün satabilirsiniz.'}</div>`;
   }
 
-  // Installments list
-  const instBox = $('#detail-installments-list');
-  instBox.innerHTML = custInsts.length
-    ? custInsts.map((inst) => {
-        let badge = '<span class="badge neutral">Bekliyor</span>';
-        let rowCls = '';
-        if (inst.status === 'paid') {
-          badge = '<span class="badge paid">Ödendi</span>';
-          rowCls = 'paid';
-        } else if (inst.is_overdue) {
-          badge = `<span class="badge overdue">GECİKMİŞ (${inst.overdue_days} gün)</span>`;
-          rowCls = 'overdue';
-        } else if (inst.is_due_today) {
-          badge = '<span class="badge pending">BUGÜN ÖDEME GÜNÜ</span>';
-          rowCls = 'due-today';
-        }
+  // Active Installments list — grouped by Package -> Services -> Installment No
+  $('#detail-installments-list').innerHTML = renderGroupedInstallmentsHTML(custInsts, recById, allCustPkgs, svcMap);
 
-        const canPay = inst.status !== 'paid' && inst.remaining > 0;
-        const partialInfo = inst.paid_amount > 0 && inst.status !== 'paid'
-          ? ` • ${formatMoney(inst.paid_amount)} ödendi / ${formatMoney(inst.amount)}`
-          : '';
-        const instKey = inst.installment_id ? `inst:${inst.installment_id}` : `rec:${inst.receivable_id}`;
-        return `
-          <div class="inst-row ${rowCls}">
-            <div class="row-check-wrap">
-              <input type="checkbox" class="bulk-cb" data-bulk-item="detail-installments" value="${escapeHTML(instKey)}" />
-              <div>
-                <strong>#${inst.installment_no} • ${inst.due_date ? escapeHTML(formatDateTR(inst.due_date)) : 'Vadesiz'}</strong>
-                <div class="muted small">${escapeHTML(inst.description)}${escapeHTML(partialInfo)}</div>
-              </div>
-            </div>
-            <div class="pill-row">
-              <strong>${formatMoney(inst.status === 'paid' ? inst.amount : inst.remaining)}</strong>
-              ${badge}
-              ${canPay ? `<button type="button" class="btn xs primary" data-action="open-pay" data-rec-id="${escapeHTML(inst.receivable_id)}" data-amount="${inst.remaining}" data-rec-rem="${inst.receivable_remaining}" data-label="${escapeHTML(inst.description)} (#${inst.installment_no})">Ödeme Al</button>` : ''}
-              ${canPay && inst.installment_id ? `<button type="button" class="btn xs ghost" data-action="edit-installment" data-inst-id="${escapeHTML(inst.installment_id)}" data-due="${escapeHTML(inst.due_date || '')}" data-amount="${inst.amount}" data-label="${escapeHTML(inst.description)} (#${inst.installment_no})">Düzenle</button>` : ''}
-              <button type="button" class="btn xs danger-outline" data-action="delete-installment" data-inst-id="${escapeHTML(inst.installment_id || '')}" data-rec-id="${escapeHTML(inst.receivable_id)}">Sil</button>
-            </div>
-          </div>`;
-      }).join('')
-    : '<div class="muted small">Kayıtlı taksit veya borç bulunmuyor.</div>';
+  // Split payment transactions into Active vs Archived (by linked receivable)
+  const activeTransactions = [];
+  const archivedTxByRecId = new Map();
+  for (const tx of state.customerTransactions) {
+    if (tx.receivable_id && archRecIds.has(tx.receivable_id)) {
+      if (!archivedTxByRecId.has(tx.receivable_id)) archivedTxByRecId.set(tx.receivable_id, []);
+      archivedTxByRecId.get(tx.receivable_id).push(tx);
+    } else {
+      activeTransactions.push(tx);
+    }
+  }
 
-  // Recorded payments list (Makbuz print + Bank Dekont view/attach)
-  const payBox = $('#detail-payments-list');
   const combinedMakbuzBtn = $('#print-combined-makbuz-btn');
   if (combinedMakbuzBtn) {
-    const hasCollections = state.customerTransactions.some((t) => t.tx_type !== 'refund');
-    combinedMakbuzBtn.classList.toggle('hidden', !hasCollections);
+    const hasActiveCollections = activeTransactions.some((t) => t.tx_type !== 'refund');
+    combinedMakbuzBtn.classList.toggle('hidden', !hasActiveCollections);
   }
-  payBox.innerHTML = state.customerTransactions.length
-    ? state.customerTransactions.map((tx) => {
-        const dt = new Date(tx.created_at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
-        const methods = (tx.splits || []).map((sp) => METHOD_LABELS[sp.method] || sp.method).join(' + ') || 'Ödeme';
-        const isRefund = tx.tx_type === 'refund';
-        return `
-          <div class="inst-row">
-            <div>
-              <strong>${isRefund ? '-' : '+'}${formatMoney(tx.total_amount)}</strong>
-              ${isRefund ? '<span class="badge cancelled" style="margin-left:6px;">İade</span>' : ''}
-              <span class="badge neutral" style="margin-left:6px;">${escapeHTML(methods)}</span>
-              <div class="muted small">${escapeHTML(dt)}${tx.note ? ' • ' + escapeHTML(tx.note) : ''}</div>
-            </div>
-            <div class="pill-row">
-              ${!isRefund ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(tx.id)}">Makbuz</button>` : ''}
-              ${!isRefund
-                ? (tx.has_receipt
-                  ? `<button type="button" class="btn xs primary" data-action="view-receipt" data-id="${escapeHTML(tx.id)}">Dekont</button>`
-                  : `<button type="button" class="btn xs ghost" data-action="attach-receipt" data-id="${escapeHTML(tx.id)}">+ Dekont</button>`)
-                : ''}
-              ${!isRefund
-                ? `<button type="button" class="btn xs danger-outline" data-action="open-refund-payment" data-id="${escapeHTML(tx.id)}">İade / Geri Al</button>`
-                : `<button type="button" class="btn xs danger-outline" data-action="undo-payment" data-id="${escapeHTML(tx.id)}">İadeyi Sil</button>`}
-            </div>
-          </div>`;
-      }).join('')
-    : '<div class="muted small">Henüz tahsilat kaydı yok. Ödeme aldığınızda makbuz yazdırabilir ve banka dekontu ekleyebilirsiniz.</div>';
+  $('#detail-payments-list').innerHTML = renderGroupedPaymentsHTML(activeTransactions, recById, allCustPkgs, svcMap);
 
-  // Forms & Contracts list
+  // Split forms into Active vs Archived (attached to their archived package group or 'general')
+  const activeForms = [];
+  const archivedFormsByGroup = new Map();
+  for (const f of state.customerForms) {
+    const cls = classifyFormForArchive(
+      f, customerId, allCustPkgs, allCustRecs, archPkgIds, archRecIds, state.services, hasActivePackages, hasArchivedPackages
+    );
+    if (cls.isArchived) {
+      const gk = cls.groupKey || 'general';
+      if (!archivedFormsByGroup.has(gk)) archivedFormsByGroup.set(gk, []);
+      archivedFormsByGroup.get(gk).push(f);
+    } else {
+      activeForms.push(f);
+    }
+  }
   const formsBox = $('#detail-forms-list');
-  formsBox.innerHTML = state.customerForms.length
-    ? state.customerForms.map((f) => {
-        const def = window.SalonForms.getFormDef(f.form_type);
-        const dt = new Date(f.updated_at || f.created_at).toLocaleDateString('tr-TR');
-        const badge = f.status === 'signed'
-          ? '<span class="badge confirmed">İmzalandı</span>'
-          : '<span class="badge neutral">Taslak</span>';
-        return `
-          <div class="inst-row">
-            <div class="row-check-wrap">
-              <input type="checkbox" class="bulk-cb" data-bulk-item="detail-forms" value="${escapeHTML(f.id)}" />
-              <div>
-                <strong>${escapeHTML(f.title || def.short)}</strong>
-                <div class="muted small">${escapeHTML(dt)} ${badge}</div>
-              </div>
-            </div>
-            <div class="pill-row">
-              <button type="button" class="btn xs ghost" data-action="edit-form" data-id="${escapeHTML(f.id)}">Aç</button>
-              <button type="button" class="btn xs primary" data-action="print-form" data-id="${escapeHTML(f.id)}">Yazdır</button>
-              <button type="button" class="btn xs danger-outline" data-action="delete-form" data-id="${escapeHTML(f.id)}">Sil</button>
-            </div>
-          </div>`;
-      }).join('')
-    : '<div class="muted small">Henüz kayıtlı form yok. "+ Form Oluştur" ile sözleşme, onam veya seans takip formu doldurup A4 yazdırabilirsiniz.</div>';
+  formsBox.innerHTML = activeForms.length
+    ? activeForms.map((f) => renderFormRowHTML(f, true)).join('')
+    : `<div class="muted small">${state.customerForms.length > 0 ? 'Aktif form yok. Tamamlanan paketlere ait eski formlar aşağıdaki Arşiv bölümünde saklanır.' : 'Henüz kayıtlı form yok. "+ Form Oluştur" ile sözleşme, onam veya seans takip formu doldurup A4 yazdırabilirsiniz.'}</div>`;
 
-  // Session history list
-  const sessBox = $('#detail-sessions-list');
-  sessBox.innerHTML = state.customerSessions.length
-    ? state.customerSessions.map((s) => {
-        const dt = new Date(s.performed_at).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
-        const zTxt = s.zone_names && s.zone_names.length ? ` • ${s.zone_names.join(', ')}` : '';
-        return `
-          <div class="inst-row">
-            <div class="row-check-wrap">
-              <input type="checkbox" class="bulk-cb" data-bulk-item="detail-sessions" value="${escapeHTML(s.id)}" />
-              <div>
-                <strong>${escapeHTML(s.service_name)}</strong>
-                <span class="badge neutral" style="margin-left:6px;">${s.session_no}. Seans / ${s.total_sessions}</span>
-                <div class="muted small">${escapeHTML(dt)}${escapeHTML(zTxt)}</div>
-              </div>
-            </div>
-            <div class="pill-row">
-              <span class="muted small">${escapeHTML(s.note || '—')}</span>
-              <button type="button" class="btn xs ghost" data-action="edit-session" data-id="${escapeHTML(s.id)}">Düzenle</button>
-              <button type="button" class="btn xs danger-outline" data-action="delete-session" data-id="${escapeHTML(s.id)}">Sil</button>
-            </div>
-          </div>`;
-      }).join('')
-    : '<div class="muted small">Henüz işlenmiş seans kaydı yok. Paketten "+ Seans İşle" dediğinizde burada tarih ve notuyla görünür.</div>';
+  // Split sessions into Active vs Archived (by package_id)
+  const activeSessions = [];
+  const archivedSessionsByPkgId = new Map();
+  for (const s of state.customerSessions) {
+    if (archPkgIds.has(s.package_id)) {
+      if (!archivedSessionsByPkgId.has(s.package_id)) archivedSessionsByPkgId.set(s.package_id, []);
+      archivedSessionsByPkgId.get(s.package_id).push(s);
+    } else {
+      activeSessions.push(s);
+    }
+  }
+  $('#detail-sessions-list').innerHTML = activeSessions.length
+    ? renderGroupedSessionsHTML(activeSessions, activePkgGroups, pkgById, svcMap, true)
+    : `<div class="muted small">${state.customerSessions.length > 0 ? 'Aktif seans geçmişi yok. Tamamlanan paketlerin seans geçmişi aşağıdaki Arşiv bölümünde yer alır.' : 'Henüz işlenmiş seans kaydı yok. Paketten "+ Seans İşle" dediğinizde pakete ve hizmete göre burada görünür.'}</div>`;
 
-  // Archived packages card inside Customer Detail
+  // Rich expandable Archive section inside Customer Detail
   const archCard = $('#detail-archive-card');
-  if (archivedPkgs.length > 0) {
+  const generalArchivedForms = archivedFormsByGroup.get('general') || [];
+  const hasAnyArchive = archivedPkgGroups.length > 0 || generalArchivedForms.length > 0 || archivedStandaloneProdRecs.length > 0;
+  if (hasAnyArchive) {
     archCard.classList.remove('hidden');
-    $('#detail-archive-count').textContent = `${archivedPkgs.length} paket`;
-    $('#detail-archive-list').innerHTML = archivedPkgs.map((p) => {
-      const zonesTxt = p.zone_names && p.zone_names.length ? ` • ${p.zone_names.join(', ')}` : '';
-      const dt = p.created_at ? new Date(p.created_at).toLocaleDateString('tr-TR') : '';
+    const countParts = [];
+    if (archivedPkgGroups.length > 0) countParts.push(`${archivedPkgGroups.length} paket`);
+    if (archivedStandaloneProdRecs.length > 0) countParts.push(`${archivedStandaloneProdRecs.length} ürün`);
+    $('#detail-archive-count').textContent = countParts.join(' • ') || 'Arşiv';
+
+    const usedFormGroupKeys = new Set(['general']);
+    const archCardsHTML = archivedPkgGroups.map((grp) => {
+      usedFormGroupKeys.add(grp.key);
+      const grpTxs = grp.receivable ? (archivedTxByRecId.get(grp.receivable.id) || []) : [];
+      grpTxs.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+      const grpSessions = [];
+      for (const p of grp.items) {
+        const list = archivedSessionsByPkgId.get(p.id);
+        if (list) grpSessions.push(...list);
+      }
+      const grpForms = [...(archivedFormsByGroup.get(grp.key) || [])];
+      // Also collect any forms keyed by individual package ID inside a bundle
+      if (grp.bundleId) {
+        for (const p of grp.items) {
+          const pkKey = `pkg:${p.id}`;
+          if (!usedFormGroupKeys.has(pkKey) && archivedFormsByGroup.has(pkKey)) {
+            usedFormGroupKeys.add(pkKey);
+            grpForms.push(...archivedFormsByGroup.get(pkKey));
+          }
+        }
+      }
+      const collectionCount = grpTxs.filter((t) => t.tx_type !== 'refund').length;
+
+      const servicesHTML = grp.items.map((p) => {
+        const zonesTxt = p.zone_names && p.zone_names.length ? ` • ${p.zone_names.join(', ')}` : '';
+        return `
+          <div class="inst-row paid">
+            <div>
+              <strong>${escapeHTML(formatPackageServiceName(p, svcMap))}</strong>
+              <div class="muted small">${p.total_sessions} / ${p.total_sessions} seans${escapeHTML(zonesTxt)}</div>
+            </div>
+            <div class="pill-row">
+              <strong>${formatMoney(p.package_price || 0)}</strong>
+              ${grp.items.length === 1 ? '' : `<button type="button" class="btn xs ghost" data-action="edit-package" data-id="${escapeHTML(p.id)}">Düzenle</button>`}
+            </div>
+          </div>`;
+      }).join('');
+
+      const prodsHTML = grp.products.length
+        ? `<div class="muted small" style="margin-top:4px;"><strong>Paket İçi Ürünler:</strong> ${escapeHTML(grp.products.map((pr) => `${pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name}${Number(pr.total_price || 0) > 0 ? ` (${formatMoney(pr.total_price)})` : ''}`).join(' • '))}</div>`
+        : '';
+
+      const editActionBtn = grp.items.length > 1
+        ? `<button type="button" class="btn xs ghost" data-action="edit-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Düzenle</button>
+           <button type="button" class="btn xs danger-outline" data-action="delete-bundle" data-bundle-id="${escapeHTML(grp.bundleId)}">Sil</button>`
+        : `<button type="button" class="btn xs ghost" data-action="edit-package" data-id="${escapeHTML(grp.items[0].id)}">Düzenle</button>
+           <button type="button" class="btn xs danger-outline" data-action="delete-package" data-id="${escapeHTML(grp.items[0].id)}">Sil</button>`;
+
+      const summaryMeta = [
+        `${grp.totalSessions} / ${grp.totalSessions} seans`,
+        grpTxs.length ? `${grpTxs.length} ödeme` : null,
+        grpSessions.length ? `${grpSessions.length} seans kaydı` : null,
+        grpForms.length ? `${grpForms.length} form` : null,
+        grp.dateLabel || null,
+      ].filter(Boolean).join(' • ');
+
       return `
-        <div class="inst-row paid">
-          <div>
-            <strong>${escapeHTML(formatPackageServiceName(p, svcMap))}</strong>
-            <span class="badge confirmed" style="margin-left:6px;">Tamamlandı & Ödendi</span>
-            <div class="muted small">${p.total_sessions} / ${p.total_sessions} seans${escapeHTML(zonesTxt)}${dt ? ` • ${escapeHTML(dt)}` : ''}</div>
+        <details class="archive-pkg-card">
+          <summary class="archive-pkg-summary">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <span class="archive-pkg-caret">▸</span>
+              <div>
+                <strong>${escapeHTML(grp.title)}</strong>
+                <span class="badge confirmed" style="margin-left:6px;">Tamamlandı & Ödendi</span>
+                <div class="muted small" style="margin-top:2px;">${escapeHTML(summaryMeta)}</div>
+              </div>
+            </div>
+            <div class="pill-row">
+              <strong>${formatMoney(grp.totalPrice)}</strong>
+              ${editActionBtn}
+            </div>
+          </summary>
+          <div class="archive-pkg-body">
+            <div class="archive-subsec">
+              <div class="archive-subsec-title">Paket Hizmetleri${grp.products.length ? ' & Ürünler' : ''}</div>
+              ${servicesHTML}
+              ${prodsHTML}
+            </div>
+
+            <div class="archive-subsec">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <div class="archive-subsec-title">Ödeme Geçmişi, Makbuzlar & Dekontlar (${grpTxs.length})</div>
+                ${grp.receivable && collectionCount > 1 ? `<button type="button" class="btn xs ghost" data-action="print-rec-combined-makbuz" data-rec-id="${escapeHTML(grp.receivable.id)}">Paket Toplam Makbuzu</button>` : ''}
+              </div>
+              ${grpTxs.length ? grpTxs.map(renderPaymentTxRowHTML).join('') : '<div class="muted small">Bu pakete ait kayıtlı ödeme işlemi yok.</div>'}
+            </div>
+
+            <div class="archive-subsec">
+              <div class="archive-subsec-title">Seans Geçmişi (${grpSessions.length})</div>
+              ${grpSessions.length
+                ? renderGroupedSessionsHTML(grpSessions, [grp], pkgById, svcMap, false)
+                : '<div class="muted small">Bu pakete ait kayıtlı seans işlemi yok.</div>'}
+            </div>
+
+            ${grpForms.length ? `
+              <div class="archive-subsec">
+                <div class="archive-subsec-title">Formlar & Sözleşmeler (${grpForms.length})</div>
+                ${grpForms.map((f) => renderFormRowHTML(f, false)).join('')}
+              </div>` : ''}
           </div>
-          <div class="pill-row">
-            <strong>${formatMoney(p.package_price || 0)}</strong>
-            <button type="button" class="btn xs ghost" data-action="edit-package" data-id="${escapeHTML(p.id)}">Düzenle</button>
-            <button type="button" class="btn xs danger-outline" data-action="delete-package" data-id="${escapeHTML(p.id)}">Sil</button>
+        </details>`;
+    });
+
+    // Catch any archived forms whose groupKey wasn't matched to an archivedPkgGroup
+    const leftoverForms = [...generalArchivedForms];
+    for (const [gk, list] of archivedFormsByGroup.entries()) {
+      if (!usedFormGroupKeys.has(gk)) leftoverForms.push(...list);
+    }
+
+    if (leftoverForms.length > 0 || archivedStandaloneProdRecs.length > 0) {
+      const standaloneHTML = archivedStandaloneProdRecs.map((r) => {
+        const dt = r.created_at ? new Date(r.created_at).toLocaleDateString('tr-TR') : '';
+        const cleanTitle = String(r.description || 'Ürün Satışı').replace(/^Ürün:\s*/i, '');
+        const rTxs = (archivedTxByRecId.get(r.id) || []).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+        return `
+          <div class="grouped-box">
+            <div class="grouped-box-head">
+              <div class="grouped-box-title">
+                <span>${escapeHTML(cleanTitle)}</span>
+                ${dt ? `<span class="muted small" style="font-weight:400;">• ${escapeHTML(dt)}</span>` : ''}
+              </div>
+              <div class="pill-row">
+                <strong>${formatMoney(r.total_amount || 0)}</strong>
+                <span class="badge paid">Ödendi</span>
+                <button type="button" class="btn xs danger-outline" data-action="delete-product-sale" data-rec-id="${escapeHTML(r.id)}">Sil</button>
+              </div>
+            </div>
+            ${rTxs.length ? `<div class="grouped-box-body">${rTxs.map(renderPaymentTxRowHTML).join('')}</div>` : ''}
+          </div>`;
+      }).join('');
+
+      const extraSummary = [
+        leftoverForms.length ? `${leftoverForms.length} genel form` : null,
+        archivedStandaloneProdRecs.length ? `${archivedStandaloneProdRecs.length} ürün satışı` : null,
+      ].filter(Boolean).join(' • ');
+
+      archCardsHTML.push(`
+        <details class="archive-pkg-card">
+          <summary class="archive-pkg-summary">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="archive-pkg-caret">▸</span>
+              <div>
+                <strong>Genel Arşiv Kayıtları</strong>
+                <div class="muted small" style="margin-top:2px;">${escapeHTML(extraSummary)}</div>
+              </div>
+            </div>
+            <span class="badge neutral">Arşiv</span>
+          </summary>
+          <div class="archive-pkg-body">
+            ${archivedStandaloneProdRecs.length ? `
+              <div class="archive-subsec">
+                <div class="archive-subsec-title">Tamamlanan Ürün Satışları (${archivedStandaloneProdRecs.length})</div>
+                ${standaloneHTML}
+              </div>` : ''}
+            ${leftoverForms.length ? `
+              <div class="archive-subsec">
+                <div class="archive-subsec-title">Genel Formlar & Onamlar (${leftoverForms.length})</div>
+                ${leftoverForms.map((f) => renderFormRowHTML(f, false)).join('')}
+              </div>` : ''}
           </div>
-        </div>`;
-    }).join('');
+        </details>`);
+    }
+
+    $('#detail-archive-list').innerHTML = archCardsHTML.join('');
   } else {
     archCard.classList.add('hidden');
     $('#detail-archive-list').innerHTML = '';

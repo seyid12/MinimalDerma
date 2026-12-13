@@ -678,7 +678,7 @@ func (h *Handler) ListCustomerSessions(w http.ResponseWriter, r *http.Request) {
 			JOIN services s ON s.id = p.service_id
 			WHERE pe.tenant_id = $1 AND p.customer_id = $2 AND pe.event_type = 'session_used'
 			ORDER BY pe.created_at DESC
-			LIMIT 200
+			LIMIT 1000
 		`, claims.TenantID, custID)
 		if err != nil {
 			return err

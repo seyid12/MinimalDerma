@@ -206,6 +206,9 @@ function buildMakbuzServicesLine(customer, rec) {
       // Standalone retail product or custom receivable (never mix with unrelated service packages!)
       pkgs = [];
     }
+  } else {
+    const activeOnly = allCustPkgs.filter((p) => !isPackageArchived(p));
+    if (activeOnly.length > 0) pkgs = activeOnly;
   }
   const items = pkgs.map((p) => {
     const name = formatPackageServiceName(p, svcMap);
@@ -387,15 +390,24 @@ function openPaymentMakbuz(txId) {
   });
 }
 
-function openCombinedCustomerMakbuz() {
+function openCombinedCustomerMakbuz(receivableId = null) {
   const c = state.customers.find((x) => x.id === state.selectedCustomerId);
   if (!c) return;
-  const collections = state.customerTransactions.filter((t) => t.tx_type !== 'refund');
+  const targetRecId = typeof receivableId === 'string' && receivableId ? receivableId : null;
+  const targetRec = targetRecId ? state.receivables.find((r) => r.id === targetRecId) : null;
+  let collections;
+  if (targetRecId) {
+    collections = state.customerTransactions.filter((t) => t.tx_type !== 'refund' && t.receivable_id === targetRecId);
+  } else {
+    const archPkgIds = archivedPackageIdSet();
+    const archRecIds = new Set(state.receivables.filter((r) => isReceivableArchived(r, archPkgIds, false)).map((r) => r.id));
+    collections = state.customerTransactions.filter((t) => t.tx_type !== 'refund' && (!t.receivable_id || !archRecIds.has(t.receivable_id)));
+  }
   if (!collections.length) return;
 
   const now = new Date();
   const dateStr = `${String(now.getDate()).padStart(2, '0')} / ${String(now.getMonth() + 1).padStart(2, '0')} / ${now.getFullYear()}`;
-  const servicesInfo = buildMakbuzServicesLine(c, null);
+  const servicesInfo = buildMakbuzServicesLine(c, targetRec || null);
 
   let cashTotal = 0;
   let grandTotal = 0;
@@ -422,7 +434,10 @@ function openCombinedCustomerMakbuz() {
   }));
 
   const noteParts = [`Toplu Tahsilat (${collections.length} İşlem)`];
-  if (Number(c.remaining_balance || 0) > 0) noteParts.push(`Kalan Borç: ${formatMoney(c.remaining_balance)}`);
+  const remainingAmt = targetRec
+    ? Math.max(0, Number(targetRec.remaining_balance ?? (Number(targetRec.total_amount || 0) - (Number(targetRec.paid_amount || 0) - Number(targetRec.refunded_amount || 0)))))
+    : Number(c.remaining_balance || 0);
+  if (remainingAmt > 0.005) noteParts.push(`Kalan Borç: ${formatMoney(remainingAmt)}`);
   else noteParts.push('Tüm Borç Ödendi');
 
   renderMakbuz3Up({
@@ -434,7 +449,7 @@ function openCombinedCustomerMakbuz() {
     cashTotal: Math.round(cashTotal * 100) / 100,
     bankRows,
     grandTotal: Math.round(grandTotal * 100) / 100,
-    modalTitle: 'Toplam Tahsilat Makbuzu (A4 — 3 Adet)',
+    modalTitle: targetRec ? 'Paket Toplam Tahsilat Makbuzu (A4 — 3 Adet)' : 'Toplam Tahsilat Makbuzu (A4 — 3 Adet)',
   });
 }
 

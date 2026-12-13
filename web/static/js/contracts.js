@@ -35,42 +35,43 @@ function getPackageDisplayLabel(pkg, services) {
 function resolveFormScope(formType, record, customerId, allCustPkgs, allCustRecs, services) {
   const p = (record && record.payload && typeof record.payload === 'object') ? record.payload : {};
 
-  if (formType === 'installment_contract') {
-    // 1. Explicit bundle scope (covers edits that add/remove items inside the same bundle)
+  if (formType === 'installment_contract' || formType === 'laser_tracking' || formType === 'skincare_tracking') {
+    const isTracking = formType === 'laser_tracking' || formType === 'skincare_tracking';
+    // 1. Explicit package IDs scope (preferred for single-package contracts and tracking forms)
+    if (Array.isArray(p.scope_package_ids) && p.scope_package_ids.length > 0 && (isTracking || !p.scope_bundle_id)) {
+      const idSet = new Set(p.scope_package_ids);
+      const pkgs = allCustPkgs.filter((x) => idSet.has(x.id));
+      const recs = allCustRecs.filter((r) => (p.scope_receivable_id && r.id === p.scope_receivable_id) || (r.package_id && idSet.has(r.package_id)) || (r.bundle_id && pkgs.some((x) => x.bundle_id === r.bundle_id)));
+      return { pkgs, recs, inferredScope: null, explicit: true };
+    }
+    // 2. Explicit bundle scope (covers edits that add/remove items inside the same bundle)
     if (p.scope_bundle_id) {
       const pkgs = allCustPkgs.filter((x) => x.bundle_id === p.scope_bundle_id);
       const recs = allCustRecs.filter((r) => r.bundle_id === p.scope_bundle_id || (p.scope_receivable_id && r.id === p.scope_receivable_id));
-      return { pkgs, recs, inferredScope: null };
-    }
-    // 2. Explicit package IDs scope (single package or explicit list)
-    if (Array.isArray(p.scope_package_ids) && p.scope_package_ids.length > 0) {
-      const idSet = new Set(p.scope_package_ids);
-      const pkgs = allCustPkgs.filter((x) => idSet.has(x.id));
-      const recs = allCustRecs.filter((r) => (p.scope_receivable_id && r.id === p.scope_receivable_id) || (r.package_id && idSet.has(r.package_id)));
-      return { pkgs, recs, inferredScope: null };
+      return { pkgs, recs, inferredScope: null, explicit: true };
     }
     // 3. Explicit receivable scope
     if (p.scope_receivable_id) {
       const rec = allCustRecs.find((r) => r.id === p.scope_receivable_id);
       if (rec && rec.bundle_id) {
         const pkgs = allCustPkgs.filter((x) => x.bundle_id === rec.bundle_id);
-        return { pkgs, recs: [rec], inferredScope: { scope_bundle_id: rec.bundle_id, scope_receivable_id: rec.id } };
+        return { pkgs, recs: [rec], inferredScope: { scope_bundle_id: rec.bundle_id, scope_receivable_id: rec.id }, explicit: true };
       }
       if (rec && rec.package_id) {
         const pkgs = allCustPkgs.filter((x) => x.id === rec.package_id);
-        return { pkgs, recs: [rec], inferredScope: { scope_package_ids: [rec.package_id], scope_receivable_id: rec.id } };
+        return { pkgs, recs: [rec], inferredScope: { scope_package_ids: [rec.package_id], scope_receivable_id: rec.id }, explicit: true };
       }
-      return { pkgs: [], recs: rec ? [rec] : [], inferredScope: null };
+      return { pkgs: [], recs: rec ? [rec] : [], inferredScope: null, explicit: true };
     }
 
-    // 4. Legacy contract fallback (created before scope_* fields existed):
-    // Infer unambiguously from title suffix ("Taksitli Satış Sözleşmesi — <Paket Adı>")
+    // 4. Legacy contract/tracking fallback (created before scope_* fields existed):
+    // Infer unambiguously from title suffix ("... — <Paket Adı>")
     const title = String((record && record.title) || '');
     const sepIdx = title.indexOf(' — ');
     if (sepIdx > 0) {
       const suffix = title.slice(sepIdx + 3).trim();
       if (suffix) {
-        if (suffix.startsWith('Hizmet Paketi') || suffix.startsWith('Karma Paket')) {
+        if (!isTracking && (suffix.startsWith('Hizmet Paketi') || suffix.startsWith('Karma Paket'))) {
           const bundleIds = Array.from(new Set(allCustPkgs.map((x) => x.bundle_id).filter(Boolean)));
           if (bundleIds.length === 1) {
             const bid = bundleIds[0];
@@ -79,6 +80,7 @@ function resolveFormScope(formType, record, customerId, allCustPkgs, allCustRecs
             return {
               pkgs,
               recs,
+              explicit: true,
               inferredScope: {
                 scope_bundle_id: bid,
                 scope_package_ids: pkgs.map((x) => x.id),
@@ -95,18 +97,46 @@ function resolveFormScope(formType, record, customerId, allCustPkgs, allCustRecs
             return {
               pkgs: [target],
               recs,
+              explicit: true,
               inferredScope: {
+                scope_bundle_id: target.bundle_id || '',
                 scope_package_ids: [target.id],
                 scope_receivable_id: recs[0] ? recs[0].id : '',
               },
             };
           }
+          // If multiple packages share the same service name (e.g. old archived + new active), match by closest created_at
+          if (allMatches.length > 1 && record && record.created_at) {
+            const fTime = new Date(record.created_at).getTime();
+            if (Number.isFinite(fTime)) {
+              const sorted = [...allMatches].sort((a, b) => Math.abs(new Date(a.created_at || 0).getTime() - fTime) - Math.abs(new Date(b.created_at || 0).getTime() - fTime));
+              const closest = sorted[0];
+              const diffMs = Math.abs(new Date(closest.created_at || 0).getTime() - fTime);
+              if (diffMs <= 10 * 60 * 1000) { // within 10 minutes of package creation
+                const recs = allCustRecs.filter((r) => (closest.bundle_id && r.bundle_id === closest.bundle_id) || r.package_id === closest.id);
+                return {
+                  pkgs: [closest],
+                  recs,
+                  explicit: true,
+                  inferredScope: {
+                    scope_bundle_id: closest.bundle_id || '',
+                    scope_package_ids: [closest.id],
+                    scope_receivable_id: recs[0] ? recs[0].id : '',
+                  },
+                };
+              }
+            }
+          }
         }
       }
     }
 
+    if (isTracking) {
+      const catFilter = formType === 'laser_tracking' ? 'epilation_risk_consent' : 'skincare_risk_consent';
+      return { pkgs: filterPackagesByFormCategory(catFilter, allCustPkgs, services), recs: allCustRecs, inferredScope: null, explicit: false };
+    }
     // Manually added general contract without a bound package/bundle
-    return { pkgs: allCustPkgs, recs: allCustRecs, inferredScope: null };
+    return { pkgs: allCustPkgs, recs: allCustRecs, inferredScope: null, explicit: false };
   }
 
   if (formType === 'epilation_risk_consent' || formType === 'skincare_risk_consent' || formType === 'pmu_consent') {
@@ -247,7 +277,17 @@ async function autoCreateFormsForBundle(customerId, createdPkgs, newRec, hasPric
         });
         existingTypes.add('epilation_risk_consent');
       }
-      formPlans.push({ formType: 'laser_tracking', pkgs: [p], recs: targetRecs, scope: null, titleSuffix: suffix });
+      formPlans.push({
+        formType: 'laser_tracking',
+        pkgs: [p],
+        recs: targetRecs,
+        scope: {
+          scope_bundle_id: p.bundle_id || saleBundleId || '',
+          scope_package_ids: [p.id],
+          scope_receivable_id: (newRec && newRec.id) ? newRec.id : '',
+        },
+        titleSuffix: suffix,
+      });
     } else if (isSkin) {
       if (!existingTypes.has('skincare_risk_consent')) {
         formPlans.push({
@@ -259,7 +299,17 @@ async function autoCreateFormsForBundle(customerId, createdPkgs, newRec, hasPric
         });
         existingTypes.add('skincare_risk_consent');
       }
-      formPlans.push({ formType: 'skincare_tracking', pkgs: [p], recs: targetRecs, scope: null, titleSuffix: suffix });
+      formPlans.push({
+        formType: 'skincare_tracking',
+        pkgs: [p],
+        recs: targetRecs,
+        scope: {
+          scope_bundle_id: p.bundle_id || saleBundleId || '',
+          scope_package_ids: [p.id],
+          scope_receivable_id: (newRec && newRec.id) ? newRec.id : '',
+        },
+        titleSuffix: suffix,
+      });
     } else if (isPmu) {
       if (!existingTypes.has('pmu_consent')) {
         formPlans.push({

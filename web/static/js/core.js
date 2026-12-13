@@ -264,6 +264,12 @@ function activateSection(sec) {
 function isPackageArchived(pkg) {
   if (!pkg || pkg.status === 'cancelled_settled' || pkg.status === 'transferred') return false;
   if (Number(pkg.remaining_sessions || 0) > 0) return false;
+  if (pkg.bundle_id) {
+    const siblings = state.packages.filter(
+      (s) => s.bundle_id === pkg.bundle_id && s.status !== 'cancelled_settled' && s.status !== 'transferred'
+    );
+    if (siblings.some((s) => Number(s.remaining_sessions || 0) > 0)) return false;
+  }
   const linked = state.receivables.filter(
     (r) => r.status !== 'cancelled' && (r.package_id === pkg.id || (pkg.bundle_id && r.bundle_id === pkg.bundle_id))
   );
@@ -283,6 +289,24 @@ function archivedPackageIdSet() {
     if (isPackageArchived(p)) set.add(p.id);
   }
   return set;
+}
+
+function isReceivableArchived(r, archPkgIds, includeStandalonePaid = false) {
+  if (!r || r.status === 'cancelled') return false;
+  if (Number(r.remaining_balance || 0) > 0.001) return false;
+  const insts = r.installments || [];
+  if (insts.some((inst) => inst.status !== 'paid' && inst.status !== 'cancelled' && Number(inst.remaining ?? (Number(inst.amount || 0) - Number(inst.paid_amount || 0))) > 0.001)) {
+    return false;
+  }
+  const pkgSet = archPkgIds || archivedPackageIdSet();
+  if (r.bundle_id) {
+    const bundlePkgs = state.packages.filter((p) => p.bundle_id === r.bundle_id && p.status !== 'cancelled_settled' && p.status !== 'transferred');
+    return bundlePkgs.length > 0 && bundlePkgs.every((p) => pkgSet.has(p.id));
+  }
+  if (r.package_id) {
+    return pkgSet.has(r.package_id);
+  }
+  return Boolean(includeStandalonePaid && r.status === 'paid');
 }
 
 function isCustomerArchived(c) {
@@ -305,17 +329,7 @@ function allInstallmentsFlat() {
   const archPkgIds = archivedPackageIdSet();
   const out = [];
   for (const r of state.receivables) {
-    let recArchived = false;
-    if (Number(r.remaining_balance || 0) <= 0.001) {
-      if (r.bundle_id) {
-        const bundlePkgs = state.packages.filter((p) => p.bundle_id === r.bundle_id && p.status !== 'cancelled_settled' && p.status !== 'transferred');
-        recArchived = bundlePkgs.length > 0 && bundlePkgs.every((p) => archPkgIds.has(p.id));
-      } else if (r.package_id) {
-        recArchived = archPkgIds.has(r.package_id);
-      } else if (r.status === 'paid') {
-        recArchived = true;
-      }
-    }
+    const recArchived = isReceivableArchived(r, archPkgIds, true);
     const insts = r.installments || [];
     if (insts.length > 0) {
       for (const inst of insts) {
