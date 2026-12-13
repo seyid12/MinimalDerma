@@ -483,8 +483,17 @@
         </div>
       </section>
 
-      <!-- 2B. CASH REGISTER & SUMMARY REPORTS -->
+      <!-- 2B. CASH REGISTER & SUMMARY REPORTS + AUDIT LOG -->
       <section id="sec-cash-register" class="panel hidden">
+        <div class="toolbar" style="margin-bottom:10px;">
+          <div class="pill-row">
+            <button type="button" class="btn ghost active-filter" data-cash-subtab="report" id="cash-tab-report">Kasa & Rapor</button>
+            <button type="button" class="btn ghost" data-cash-subtab="audit" id="cash-tab-audit">İşlem Geçmişi (Denetim)</button>
+          </div>
+          <div id="audit-summary-label" class="muted small hidden"></div>
+        </div>
+
+        <div id="cash-report-wrap">
         <div class="toolbar">
           <div class="pill-row" style="flex-wrap:wrap;gap:6px;">
             <button type="button" class="btn ghost active-filter" data-cash-preset="today">Bugün</button>
@@ -600,6 +609,52 @@
                 <tr><td colspan="6" class="muted">Yükleniyor...</td></tr>
               </tbody>
             </table>
+          </div>
+        </div>
+        </div>
+
+        <div id="cash-audit-wrap" class="hidden">
+          <div class="card" style="padding:12px 14px;margin-bottom:14px;">
+            <div class="sessions-filter-row">
+              <button type="button" id="audit-critical-btn" class="btn ghost" title="Sadece silme, iade, iptal ve tutar değişikliklerini göster">Sadece Kritik İşlemler</button>
+              <select id="audit-entity-filter" class="toolbar-select" title="Kategori Filtresi">
+                <option value="all">Tüm Kategoriler</option>
+                <option value="payment">Ödeme & İade</option>
+                <option value="installment">Taksit</option>
+                <option value="receivable">Alacak / Ürün</option>
+                <option value="package">Paket & Mahsup</option>
+                <option value="session">Seans</option>
+                <option value="customer">Müşteri</option>
+                <option value="form">Form / Sözleşme</option>
+                <option value="catalog">Katalog</option>
+                <option value="settings">Ayarlar</option>
+              </select>
+              <div class="pill-row" style="gap:4px;">
+                <input id="audit-date-from" type="date" class="toolbar-date" title="Başlangıç Tarihi" />
+                <span class="muted small">–</span>
+                <input id="audit-date-to" type="date" class="toolbar-date" title="Bitiş Tarihi" />
+              </div>
+              <input id="audit-search" class="search-input" type="search" placeholder="Kullanıcı, müşteri veya işlem ara..." style="flex:1;min-width:200px;" />
+            </div>
+          </div>
+
+          <div class="card" style="padding:0;">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:140px;">Tarih / Saat</th>
+                    <th style="width:170px;">Kullanıcı</th>
+                    <th style="width:165px;">Seviye & Kategori</th>
+                    <th>İşlem Özeti</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-logs-body">
+                  <tr><td colspan="4" class="muted">Yükleniyor...</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="audit-logs-pager" class="pager-bar hidden"></div>
           </div>
         </div>
       </section>

@@ -888,3 +888,106 @@ function fillProdSplitRemaining() {
   }
   addProdSplitRow(undefined, gap);
 }
+
+/* ==================== 5. SALON AUDIT LOG (İŞLEM GEÇMİŞİ / DENETİM GÜNLÜĞÜ) ==================== */
+
+const AUDIT_ROLE_LABELS = {
+  salon_owner: 'Salon Sahibi',
+  reception: 'Resepsiyon',
+  specialist: 'Uzman',
+};
+
+const AUDIT_ENTITY_LABELS = {
+  payment: 'Ödeme & İade',
+  installment: 'Taksit',
+  receivable: 'Alacak / Ürün',
+  package: 'Paket & Mahsup',
+  session: 'Seans',
+  customer: 'Müşteri',
+  form: 'Form',
+  catalog: 'Katalog',
+  settings: 'Ayarlar',
+};
+
+function setCashSubTab(tab) {
+  const isOwner = state.user && state.user.role === 'salon_owner';
+  const next = tab === 'audit' && isOwner ? 'audit' : 'report';
+  state.cashSubTab = next;
+
+  $('#cash-tab-audit')?.classList.toggle('hidden', !isOwner);
+  $('#cash-tab-report')?.classList.toggle('active-filter', next === 'report');
+  $('#cash-tab-audit')?.classList.toggle('active-filter', next === 'audit');
+  $('#cash-report-wrap')?.classList.toggle('hidden', next !== 'report');
+  $('#cash-audit-wrap')?.classList.toggle('hidden', next !== 'audit');
+  $('#audit-summary-label')?.classList.toggle('hidden', next !== 'audit');
+
+  if (next === 'audit') {
+    loadAuditLogsPage();
+  } else {
+    loadCashRegisterData();
+  }
+}
+
+async function loadAuditLogsPage() {
+  if (!state.user || state.user.role !== 'salon_owner') return;
+  const params = new URLSearchParams({
+    limit: String(state.pageSize || 50),
+    offset: String((state.auditPage && state.auditPage.offset) || 0),
+  });
+  if (state.auditEntityType && state.auditEntityType !== 'all') params.set('entity_type', state.auditEntityType);
+  if (state.auditOnlyCritical) params.set('only_critical', 'true');
+  if (state.auditDateFrom) params.set('date_from', state.auditDateFrom);
+  if (state.auditDateTo) params.set('date_to', state.auditDateTo);
+  if (state.auditSearch && state.auditSearch.trim()) params.set('q', state.auditSearch.trim());
+
+  const res = await api(`/api/v1/audit-logs?${params.toString()}`).catch((err) => {
+    showToast(err.message || 'Denetim günlüğü alınamadı.', 'error');
+    return null;
+  });
+  if (!res) return;
+  state.auditPage = {
+    items: res.items || [],
+    total: Number(res.total || 0),
+    critical_count: Number(res.critical_count || 0),
+    offset: Number(res.offset || 0),
+  };
+  renderAuditLogsTab();
+}
+
+function renderAuditLogsTab() {
+  const page = state.auditPage || { items: [], total: 0, critical_count: 0, offset: 0 };
+  $('#audit-critical-btn')?.classList.toggle('active-filter', Boolean(state.auditOnlyCritical));
+  const sumEl = $('#audit-summary-label');
+  if (sumEl) {
+    sumEl.textContent = `${page.total} işlem kaydı • ${page.critical_count} kritik işlem`;
+  }
+
+  const tbody = $('#audit-logs-body');
+  if (!tbody) return;
+  const list = page.items || [];
+  tbody.innerHTML = list.length
+    ? list.map((it) => {
+        const dt = new Date(it.created_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
+        const roleLbl = AUDIT_ROLE_LABELS[it.actor_role] || it.actor_role || '';
+        const entLbl = AUDIT_ENTITY_LABELS[it.entity_type] || it.entity_type || '';
+        const isCrit = it.severity === 'critical';
+        return `
+          <tr class="${isCrit ? 'row-overdue' : ''}">
+            <td class="small muted" style="white-space:nowrap;">${escapeHTML(dt)}</td>
+            <td>
+              <strong>${escapeHTML(it.actor_name || 'Sistem')}</strong>
+              ${roleLbl ? `<div class="muted small">${escapeHTML(roleLbl)}</div>` : ''}
+            </td>
+            <td>
+              <div class="pill-row">
+                ${isCrit ? '<span class="badge overdue">Kritik</span>' : '<span class="badge neutral">Normal</span>'}
+                <span class="badge neutral">${escapeHTML(entLbl)}</span>
+              </div>
+            </td>
+            <td class="small">${escapeHTML(it.summary || it.action)}</td>
+          </tr>`;
+      }).join('')
+    : '<tr><td colspan="4" class="muted" style="text-align:center;padding:32px;">Seçilen filtrede denetim kaydı bulunmuyor.</td></tr>';
+  renderPager('#audit-logs-pager', 'audit-logs', page.total, page.offset, state.pageSize);
+}
+

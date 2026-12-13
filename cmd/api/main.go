@@ -18,6 +18,7 @@ import (
 	"salon-saas/internal/admin"
 	"salon-saas/internal/analytics"
 	"salon-saas/internal/appointment"
+	"salon-saas/internal/audit"
 	"salon-saas/internal/auth"
 	"salon-saas/internal/config"
 	"salon-saas/internal/crypto"
@@ -310,10 +311,17 @@ func buildRouter(
 			})
 		}
 
-		// Tenant-authenticated routes (JWT -> tenant_id + role in context -> instant revocation check -> per-tenant rate limit -> PostgreSQL RLS).
+		// Tenant-authenticated routes (JWT -> tenant_id + role in context -> instant revocation check -> per-tenant rate limit -> audit log -> PostgreSQL RLS).
+		var auditHandler *audit.Handler
+		if db != nil {
+			auditHandler = audit.NewHandler(db, logger)
+		}
 		r.Group(func(r chi.Router) {
 			r.Use(auth.AuthenticateWithValidator(tokenManager, sessionValidator))
 			r.Use(tenantRateLimiter.TenantMiddleware)
+			if auditHandler != nil {
+				r.Use(auditHandler.Middleware)
+			}
 
 			r.Get("/auth/me", authHandler.Me)
 			r.Post("/auth/logout-all", authHandler.LogoutAll)
@@ -321,6 +329,9 @@ func buildRouter(
 			// Owner-only administration.
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRoles(auth.RoleSalonOwner))
+				if auditHandler != nil {
+					r.Get("/audit-logs", auditHandler.List)
+				}
 				r.Post("/users", authHandler.CreateUser)
 				r.Post("/users/{id}/revoke", authHandler.RevokeUser)
 				r.Post("/customers/{id}/anonymize", salonHandler.AnonymizeCustomer)

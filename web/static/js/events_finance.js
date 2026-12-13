@@ -206,6 +206,41 @@ function initFinanceAndLifecycleEvents() {
     }
   });
 
+  // Cash Register & Audit Log Sub-Tabs
+  document.querySelectorAll('[data-cash-subtab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setCashSubTab(btn.dataset.cashSubtab || 'report');
+    });
+  });
+
+  $('#audit-critical-btn')?.addEventListener('click', () => {
+    state.auditOnlyCritical = !state.auditOnlyCritical;
+    state.auditPage.offset = 0;
+    loadAuditLogsPage();
+  });
+  $('#audit-entity-filter')?.addEventListener('change', (e) => {
+    state.auditEntityType = e.target.value || 'all';
+    state.auditPage.offset = 0;
+    loadAuditLogsPage();
+  });
+  $('#audit-date-from')?.addEventListener('change', (e) => {
+    state.auditDateFrom = e.target.value || '';
+    state.auditPage.offset = 0;
+    loadAuditLogsPage();
+  });
+  $('#audit-date-to')?.addEventListener('change', (e) => {
+    state.auditDateTo = e.target.value || '';
+    state.auditPage.offset = 0;
+    loadAuditLogsPage();
+  });
+  let auditSearchTimer = null;
+  $('#audit-search')?.addEventListener('input', (e) => {
+    state.auditSearch = e.target.value || '';
+    state.auditPage.offset = 0;
+    clearTimeout(auditSearchTimer);
+    auditSearchTimer = setTimeout(() => { loadAuditLogsPage(); }, 220);
+  });
+
   // Cash Register Controls
   document.querySelectorAll('[data-cash-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {

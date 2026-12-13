@@ -53,6 +53,13 @@ const state = {
   cashTxSearch: '',
   cashReport: null,
   analyticsSummary: null,
+  cashSubTab: 'report', // report | audit
+  auditOnlyCritical: false,
+  auditEntityType: 'all',
+  auditDateFrom: '',
+  auditDateTo: '',
+  auditSearch: '',
+  auditPage: { items: [], total: 0, critical_count: 0, offset: 0 },
   settlePreview: null,
   prodDownTarget: 0,
   saleDownTarget: 0,
@@ -668,7 +675,13 @@ async function loadAllData() {
       }
     }
     if (state.section === 'installments') tasks.push(loadInstallmentsPage());
-    if (state.section === 'cash-register' && typeof loadCashRegisterData === 'function') tasks.push(loadCashRegisterData());
+    if (state.section === 'cash-register') {
+      if (state.cashSubTab === 'audit' && typeof loadAuditLogsPage === 'function') {
+        tasks.push(loadAuditLogsPage());
+      } else if (typeof loadCashRegisterData === 'function') {
+        tasks.push(loadCashRegisterData());
+      }
+    }
     if (state.section === 'archive') tasks.push(loadArchivePage());
     await Promise.all(tasks);
 

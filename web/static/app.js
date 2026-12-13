@@ -86,7 +86,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (sec === 'installments') {
         loadInstallmentsPage();
       } else if (sec === 'cash-register') {
-        loadCashRegisterData();
+        setCashSubTab(state.cashSubTab || 'report');
       } else if (sec === 'archive') {
         loadArchivePage();
       }
@@ -391,6 +391,9 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (grp === 'archive-customers') {
         state.archiveCustomersPage.offset = off;
         await loadArchivePage();
+      } else if (grp === 'audit-logs') {
+        state.auditPage.offset = off;
+        await loadAuditLogsPage();
       }
       return;
     }

@@ -58,10 +58,28 @@ fi
 chmod 600 "$TMP_FILE"
 mv "$TMP_FILE" "$FINAL_FILE"
 
+# Generate SHA-256 checksum sidecar for tamper/corruption verification
+sha256sum "$FINAL_FILE" > "${FINAL_FILE}.sha256"
+chmod 600 "${FINAL_FILE}.sha256"
+
 SIZE_HUMAN="$(du -h "$FINAL_FILE" | awk '{print $1}')"
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Backup verified and saved: $FINAL_FILE ($SIZE_HUMAN)"
 
+# Optional off-site replication (configure OFFSITE_RCLONE_DEST or OFFSITE_RSYNC_DEST in .env)
+OFFSITE_RCLONE_DEST="${OFFSITE_RCLONE_DEST:-$(read_env_var OFFSITE_RCLONE_DEST '')}"
+OFFSITE_RSYNC_DEST="${OFFSITE_RSYNC_DEST:-$(read_env_var OFFSITE_RSYNC_DEST '')}"
+if [ -n "$OFFSITE_RCLONE_DEST" ] && command -v rclone >/dev/null 2>&1; then
+  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Replicating backup off-site via rclone -> $OFFSITE_RCLONE_DEST ..."
+  rclone copy "$FINAL_FILE" "$OFFSITE_RCLONE_DEST"
+  rclone copy "${FINAL_FILE}.sha256" "$OFFSITE_RCLONE_DEST"
+  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Off-site rclone replication completed."
+elif [ -n "$OFFSITE_RSYNC_DEST" ] && command -v rsync >/dev/null 2>&1; then
+  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Replicating backup off-site via rsync -> $OFFSITE_RSYNC_DEST ..."
+  rsync -az "$FINAL_FILE" "${FINAL_FILE}.sha256" "$OFFSITE_RSYNC_DEST"
+  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Off-site rsync replication completed."
+fi
+
 # Prune backups older than RETENTION_DAYS
-DELETED_COUNT="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB_NAME}_*.dump" -mtime +"$RETENTION_DAYS" -print -delete | wc -l | tr -d ' ')"
+DELETED_COUNT="$(find "$BACKUP_DIR" -maxdepth 1 -type f \( -name "${DB_NAME}_*.dump" -o -name "${DB_NAME}_*.dump.sha256" \) -mtime +"$RETENTION_DAYS" -print -delete | wc -l | tr -d ' ')"
 TOTAL_COUNT="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB_NAME}_*.dump" | wc -l | tr -d ' ')"
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Retention (${RETENTION_DAYS}d): pruned=${DELETED_COUNT}, kept=${TOTAL_COUNT}"
