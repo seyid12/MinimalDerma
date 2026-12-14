@@ -319,7 +319,7 @@ function downloadCSV(filename, headers, rows) {
 function exportCashRegisterCSV() {
   const rows = typeof getFilteredCashTransactions === 'function' ? getFilteredCashTransactions() : [];
   if (!rows.length) {
-    showToast('Dışa aktarılacak kasa hareketi bulunmuyor.', 'error');
+    showToast('Seçilen tarih aralığında dışa aktarılacak kasa hareketi bulunmuyor.', 'error');
     return;
   }
   const from = state.cashFrom || todayISO();

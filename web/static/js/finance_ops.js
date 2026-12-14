@@ -96,6 +96,26 @@ async function loadCashRegisterData() {
   renderCashRegisterTab();
 }
 
+function getFilteredCashTransactions() {
+  const rep = state.cashReport;
+  const allTxs = rep && Array.isArray(rep.recent_transactions) ? rep.recent_transactions : [];
+  const f = state.cashTxFilter || 'all';
+  const q = String(state.cashTxSearch || '').trim().toLocaleLowerCase('tr-TR');
+  return allTxs.filter((tx) => {
+    if (f === 'refund' && tx.tx_type !== 'refund') return false;
+    if (['cash', 'credit_card', 'bank_transfer', 'gift_card'].includes(f)) {
+      if (tx.tx_type === 'refund') return false;
+      const hasM = (tx.splits || []).some((sp) => sp.method === f);
+      if (!hasM) return false;
+    }
+    if (q) {
+      const hay = `${tx.customer_name || ''} ${tx.note || ''}`.toLocaleLowerCase('tr-TR');
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
 function renderCashRegisterTab() {
   initCashRegisterDefaults();
   const fromEl = $('#cash-date-from');
@@ -221,21 +241,7 @@ function renderCashRegisterTab() {
   }
 
   // Filter transactions client-side by method/type + search
-  const f = state.cashTxFilter || 'all';
-  const q = String(state.cashTxSearch || '').trim().toLocaleLowerCase('tr-TR');
-  const filtered = allTxs.filter((tx) => {
-    if (f === 'refund' && tx.tx_type !== 'refund') return false;
-    if (['cash', 'credit_card', 'bank_transfer', 'gift_card'].includes(f)) {
-      if (tx.tx_type === 'refund') return false;
-      const hasM = (tx.splits || []).some((sp) => sp.method === f);
-      if (!hasM) return false;
-    }
-    if (q) {
-      const hay = `${tx.customer_name || ''} ${tx.note || ''}`.toLocaleLowerCase('tr-TR');
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  const filtered = getFilteredCashTransactions();
 
   const sumEl = $('#cash-tx-summary');
   if (sumEl) {
