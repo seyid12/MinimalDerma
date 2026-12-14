@@ -426,17 +426,11 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Global Escape key: close open action menu first, otherwise close topmost open modal.
+  // Global Escape key: close open dropdown menus only (modals close strictly via their Kapat button).
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    const openMenus = document.querySelectorAll('.action-menu.open');
-    if (openMenus.length > 0) {
+    if (document.querySelectorAll('.action-menu.open').length > 0) {
       closeAllActionMenus();
-      return;
-    }
-    const openModals = Array.from(document.querySelectorAll('.modal-backdrop:not(.hidden)'));
-    if (openModals.length > 0) {
-      openModals[openModals.length - 1].classList.add('hidden');
     }
   });
 
@@ -510,11 +504,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const closeBtn = e.target.closest('[data-close-modal]');
     if (closeBtn) {
       $(`#${closeBtn.dataset.closeModal}`)?.classList.add('hidden');
-      return;
-    }
-
-    if (e.target.classList.contains('modal-backdrop')) {
-      e.target.classList.add('hidden');
       return;
     }
 

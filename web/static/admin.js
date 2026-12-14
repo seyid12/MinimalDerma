@@ -503,12 +503,6 @@
       }
     });
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((m) => m.classList.add('hidden'));
-      }
-    });
-
     document.addEventListener('click', async (e) => {
       const closeBtn = e.target.closest('[data-close-admin-modal]');
       if (closeBtn) {
