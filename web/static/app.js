@@ -426,8 +426,48 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Auto-clear standalone "0" on focus for all numeric inputs so typing immediately replaces 0
+  // instead of producing "0500" or "5000", and restore 0 if left empty on blur / Enter.
+  const isZeroNumericStr = (v) => /^0+(?:[.,]0+)?$/.test(String(v ?? '').trim());
+  document.addEventListener('focusin', (e) => {
+    const inp = e.target;
+    if (!inp || inp.tagName !== 'INPUT' || inp.type !== 'number' || inp.readOnly || inp.disabled) return;
+    if (isZeroNumericStr(inp.value)) {
+      inp.dataset.zeroDefault = inp.value;
+      if (!inp.placeholder) inp.placeholder = '0';
+      inp.value = '';
+    }
+  });
+  document.addEventListener('focusout', (e) => {
+    const inp = e.target;
+    if (!inp || inp.tagName !== 'INPUT' || inp.type !== 'number') return;
+    if (inp.dataset.zeroDefault !== undefined) {
+      if (String(inp.value || '').trim() === '') {
+        inp.value = inp.dataset.zeroDefault;
+      }
+      delete inp.dataset.zeroDefault;
+    }
+  });
+  document.addEventListener('input', (e) => {
+    const inp = e.target;
+    if (!inp || inp.tagName !== 'INPUT' || inp.type !== 'number') return;
+    const raw = String(inp.value || '');
+    if (/^0+\d/.test(raw)) {
+      inp.value = raw.replace(/^0+(?=\d)/, '');
+    }
+  });
+
   // Global Escape key: close open dropdown menus only (modals close strictly via their Kapat button).
+  // Also restore zeroDefault on Enter so required numeric fields never fail HTML5 validation.
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const inp = e.target;
+      if (inp && inp.tagName === 'INPUT' && inp.type === 'number' && inp.dataset.zeroDefault !== undefined && String(inp.value || '').trim() === '') {
+        inp.value = inp.dataset.zeroDefault;
+        delete inp.dataset.zeroDefault;
+      }
+      return;
+    }
     if (e.key !== 'Escape') return;
     if (document.querySelectorAll('.action-menu.open').length > 0) {
       closeAllActionMenus();
