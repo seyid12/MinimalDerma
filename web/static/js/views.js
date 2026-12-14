@@ -53,6 +53,67 @@ function renderDashboardSummary() {
   }
 }
 
+function formatPhonePretty(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '—';
+  if (/^\+90\d{10}$/.test(s)) {
+    return `+90 ${s.slice(3, 6)} ${s.slice(6, 9)} ${s.slice(9, 11)} ${s.slice(11, 13)}`;
+  }
+  if (/^0\d{10}$/.test(s)) {
+    return `${s.slice(0, 4)} ${s.slice(4, 7)} ${s.slice(7, 9)} ${s.slice(9, 11)}`;
+  }
+  return s;
+}
+
+function getCustomerInitials(fullName) {
+  const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase('tr-TR');
+  return (parts[0][0] + parts[parts.length - 1][0]).toLocaleUpperCase('tr-TR');
+}
+
+function computeAgeFromBirthDate(ymd) {
+  if (!ymd || ymd.length < 10) return null;
+  const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  const mDiff = (now.getMonth() + 1) - m;
+  if (mDiff < 0 || (mDiff === 0 && now.getDate() < d)) age--;
+  return age >= 0 && age < 130 ? age : null;
+}
+
+function renderCustomerIdentityCellHTML(c, isSpec) {
+  const initials = getCustomerInitials(c.full_name);
+  const avatarCls = c.is_blacklisted ? 'cust-avatar is-danger' : 'cust-avatar';
+  const medTitle = [...(c.medical_flags || []), c.medical_alert || ''].filter(Boolean).join(' • ');
+  const chips = [];
+  if (c.phone) {
+    chips.push(`<span class="cust-meta-chip cust-mono">📞 ${escapeHTML(formatPhonePretty(c.phone))}</span>`);
+  }
+  if (!isSpec && c.tc_kimlik_no) {
+    chips.push(`<span class="cust-meta-chip cust-mono">🪪 T.C. ${escapeHTML(c.tc_kimlik_no)}</span>`);
+  }
+  if (c.preferred_staff_name) {
+    chips.push(`<span class="cust-meta-chip">👤 ${escapeHTML(c.preferred_staff_name)}</span>`);
+  }
+  if (!isSpec && c.birth_date) {
+    chips.push(`<span class="cust-meta-chip">🎂 ${escapeHTML(formatDateTR(c.birth_date))}</span>`);
+  }
+  return `
+    <div class="cust-identity">
+      <div class="${avatarCls}" aria-hidden="true">${escapeHTML(initials)}</div>
+      <div class="cust-identity-body">
+        <div class="cust-name-row">
+          <strong class="cust-name">${escapeHTML(c.full_name)}</strong>
+          ${typeof hasMedicalWarning === 'function' && hasMedicalWarning(c) ? `<span class="badge overdue" title="${escapeHTML(medTitle)}">⚕️ Medikal</span>` : ''}
+          ${c.is_blacklisted ? `<span class="badge overdue" title="${escapeHTML(c.blacklist_reason || 'Kara Liste')}">Kara Liste</span>` : ''}
+        </div>
+        ${chips.length ? `<div class="cust-meta-chips">${chips.join('')}</div>` : ''}
+      </div>
+    </div>`;
+}
+
 function renderCustomersList() {
   renderDashboardSummary();
   $('#filter-overdue-btn').classList.toggle('active-filter', state.onlyOverdueCustomers);
@@ -92,12 +153,7 @@ function renderCustomersList() {
         return `
           <tr class="row-clickable ${rowCls}" data-action="open-customer" data-id="${escapeHTML(c.id)}">
             ${isSpec ? '' : `<td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="customers" value="${escapeHTML(c.id)}" /></td>`}
-            <td>
-              <strong>${escapeHTML(c.full_name)}</strong>
-              ${typeof hasMedicalWarning === 'function' && hasMedicalWarning(c) ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML([...(c.medical_flags || []), c.medical_alert || ''].filter(Boolean).join(' • ')) + '">⚕️ Medikal</span>' : ''}
-              ${c.is_blacklisted ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML(c.blacklist_reason || 'Kara Liste') + '">Kara Liste</span>' : ''}
-              <div class="muted small">${escapeHTML(c.phone)}${!isSpec && c.tc_kimlik_no ? ` • T.C: ${escapeHTML(c.tc_kimlik_no)}` : ''}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
-            </td>
+            <td>${renderCustomerIdentityCellHTML(c, isSpec)}</td>
             <td>${sessHTML}</td>
             <td>${payHTML}</td>
             <td style="text-align:right;">
@@ -651,12 +707,66 @@ async function renderCustomerDetail(customerId) {
   const urgentSum = urgentInsts.reduce((acc, i) => acc + i.remaining, 0);
 
   $('#detail-cust-name').textContent = c.full_name;
-  const metaParts = [c.phone];
-  if (c.preferred_staff_name) metaParts.push(`Özel Personel: ${c.preferred_staff_name}`);
-  if (c.tc_kimlik_no) metaParts.push(`T.C: ${c.tc_kimlik_no}`);
-  if (c.birth_date) metaParts.push(`Doğum: ${formatDateTR(c.birth_date)}`);
-  if (c.skin_type_notes) metaParts.push(c.skin_type_notes);
-  $('#detail-cust-meta').textContent = metaParts.join(' • ');
+  const avEl = $('#detail-cust-avatar');
+  if (avEl) {
+    avEl.textContent = getCustomerInitials(c.full_name);
+    avEl.className = c.is_blacklisted ? 'cust-avatar lg is-danger' : 'cust-avatar lg';
+  }
+  const sublineEl = $('#detail-cust-subline');
+  if (sublineEl) {
+    const createdLabel = c.created_at ? `Kayıt: ${new Date(c.created_at).toLocaleDateString('tr-TR')}` : '';
+    sublineEl.textContent = createdLabel;
+  }
+
+  const infoItems = [];
+  infoItems.push(`
+    <div class="detail-info-item">
+      <span class="detail-info-lbl">📞 Telefon</span>
+      <strong class="detail-info-val cust-mono">${escapeHTML(formatPhonePretty(c.phone))}</strong>
+    </div>`);
+  if (!isSpec) {
+    infoItems.push(`
+      <div class="detail-info-item">
+        <span class="detail-info-lbl">🪪 T.C. Kimlik No</span>
+        ${c.tc_kimlik_no
+          ? `<strong class="detail-info-val cust-mono">${escapeHTML(c.tc_kimlik_no)}</strong>`
+          : `<button type="button" class="detail-info-add-link" data-action="open-edit-customer">+ T.C. Ekle</button>`}
+      </div>`);
+  }
+  if (!isSpec && c.birth_date) {
+    const age = computeAgeFromBirthDate(c.birth_date);
+    infoItems.push(`
+      <div class="detail-info-item">
+        <span class="detail-info-lbl">🎂 Doğum Tarihi</span>
+        <strong class="detail-info-val">${escapeHTML(formatDateTR(c.birth_date))}${age !== null ? ` <span class="muted small" style="font-weight:500;">(${age} yaş)</span>` : ''}</strong>
+      </div>`);
+  }
+  if (c.preferred_staff_name) {
+    infoItems.push(`
+      <div class="detail-info-item">
+        <span class="detail-info-lbl">👤 Özel Personel</span>
+        <strong class="detail-info-val">${escapeHTML(c.preferred_staff_name)}</strong>
+      </div>`);
+  }
+  if (!isSpec && c.address) {
+    infoItems.push(`
+      <div class="detail-info-item">
+        <span class="detail-info-lbl">📍 Adres</span>
+        <strong class="detail-info-val">${escapeHTML(c.address)}</strong>
+      </div>`);
+  }
+  const clinicalNotes = [];
+  if (c.skin_type_notes) clinicalNotes.push(c.skin_type_notes);
+  if (c.hair_type) clinicalNotes.push(`Kıl: ${c.hair_type}`);
+  if (c.skin_concern) clinicalNotes.push(`Sorun: ${c.skin_concern}`);
+  if (clinicalNotes.length) {
+    infoItems.push(`
+      <div class="detail-info-item">
+        <span class="detail-info-lbl">✨ Cilt & Kıl Notları</span>
+        <strong class="detail-info-val">${escapeHTML(clinicalNotes.join(' • '))}</strong>
+      </div>`);
+  }
+  $('#detail-cust-meta').innerHTML = infoItems.join('');
 
   const detailBadge = $('#detail-cust-overdue-badge');
   if (overdueInsts.length > 0) {
@@ -1500,12 +1610,7 @@ function renderArchiveTab() {
         return `
           <tr class="row-clickable" data-action="open-customer" data-id="${escapeHTML(c.id)}">
             <td class="bulk-cb-cell"><input type="checkbox" class="bulk-cb" data-bulk-item="archive-customers" value="${escapeHTML(c.id)}" /></td>
-            <td>
-              <strong>${escapeHTML(c.full_name)}</strong>
-              ${typeof hasMedicalWarning === 'function' && hasMedicalWarning(c) ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML([...(c.medical_flags || []), c.medical_alert || ''].filter(Boolean).join(' • ')) + '">⚕️ Medikal</span>' : ''}
-              ${c.is_blacklisted ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML(c.blacklist_reason || 'Kara Liste') + '">Kara Liste</span>' : ''}
-              <div class="muted small">${escapeHTML(c.phone)}${!isSpecialistRole() && c.tc_kimlik_no ? ` • T.C: ${escapeHTML(c.tc_kimlik_no)}` : ''}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
-            </td>
+            <td>${renderCustomerIdentityCellHTML(c, isSpecialistRole())}</td>
             <td>${cnt > 0 ? `${cnt} tamamlanan paket` : 'Tamamlanan paketler'} (${Number(c.total_sessions || 0)} seans)</td>
             <td><span class="badge confirmed">Tamamlandı & Ödendi</span></td>
             <td style="text-align:right;">

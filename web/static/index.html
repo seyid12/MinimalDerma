@@ -257,30 +257,39 @@
 
       <!-- 1B. CUSTOMER DETAIL VIEW -->
       <section id="sec-customer-detail" class="panel hidden">
-        <div class="detail-header">
-          <div>
-            <button id="back-to-customers-btn" class="btn xs ghost" type="button" style="margin-bottom:10px;">← Müşteriler</button>
-            <div class="detail-title">
-              <h2 id="detail-cust-name">—</h2>
-              <span id="detail-cust-overdue-badge" class="badge cancelled hidden">Geciken Taksit Var</span>
+        <div class="detail-profile-card card">
+          <div class="detail-header" style="margin-bottom:0;">
+            <div>
+              <button id="back-to-customers-btn" class="btn xs ghost" type="button" style="margin-bottom:10px;">← Müşteriler</button>
+              <div class="detail-title-wrap">
+                <div id="detail-cust-avatar" class="cust-avatar lg" aria-hidden="true">—</div>
+                <div>
+                  <div class="detail-title">
+                    <h2 id="detail-cust-name">—</h2>
+                    <span id="detail-cust-overdue-badge" class="badge cancelled hidden">Geciken Taksit Var</span>
+                  </div>
+                  <div id="detail-cust-subline" class="muted small" style="margin-top:2px;"></div>
+                </div>
+              </div>
             </div>
-            <div id="detail-cust-meta" class="muted small" style="margin-top:4px;">—</div>
-          </div>
-          <div class="pill-row">
-            <button id="detail-header-sale-btn" class="btn primary" type="button">+ Yeni Satış</button>
-            <button id="detail-wa-btn" class="btn wa-btn" type="button" title="Müşteriye WhatsApp mesajı gönder">WhatsApp</button>
-            <div id="detail-more-menu" class="action-menu">
-              <button type="button" class="btn ghost action-menu-trigger" data-menu-toggle aria-haspopup="menu" aria-expanded="false">⋯ Diğer</button>
-              <div class="action-menu-panel" role="menu">
-                <button id="detail-edit-btn" class="action-menu-item" type="button" role="menuitem">Bilgileri Düzenle</button>
-                <button id="detail-print-btn" class="action-menu-item" type="button" role="menuitem">Rapor Yazdır</button>
-                <button id="detail-blacklist-btn" class="action-menu-item" type="button" role="menuitem">Kara Liste</button>
-                <div class="action-menu-sep"></div>
-                <button id="detail-anonymize-btn" class="action-menu-item danger" type="button" role="menuitem" title="KVKK unutulma hakkı: kişisel verileri ve formları siler, mali kayıtları korur">KVKK Anonimleştir</button>
-                <button id="detail-delete-btn" class="action-menu-item danger" type="button" role="menuitem">Müşteriyi Sil</button>
+            <div class="pill-row">
+              <button id="detail-header-sale-btn" class="btn primary" type="button">+ Yeni Satış</button>
+              <button id="detail-wa-btn" class="btn wa-btn" type="button" title="Müşteriye WhatsApp mesajı gönder">WhatsApp</button>
+              <div id="detail-more-menu" class="action-menu">
+                <button type="button" class="btn ghost action-menu-trigger" data-menu-toggle aria-haspopup="menu" aria-expanded="false">⋯ Diğer</button>
+                <div class="action-menu-panel" role="menu">
+                  <button id="detail-edit-btn" class="action-menu-item" type="button" role="menuitem">Bilgileri Düzenle</button>
+                  <button id="detail-print-btn" class="action-menu-item" type="button" role="menuitem">Rapor Yazdır</button>
+                  <button id="detail-blacklist-btn" class="action-menu-item" type="button" role="menuitem">Kara Liste</button>
+                  <div class="action-menu-sep"></div>
+                  <button id="detail-anonymize-btn" class="action-menu-item danger" type="button" role="menuitem" title="KVKK unutulma hakkı: kişisel verileri ve formları siler, mali kayıtları korur">KVKK Anonimleştir</button>
+                  <button id="detail-delete-btn" class="action-menu-item danger" type="button" role="menuitem">Müşteriyi Sil</button>
+                </div>
               </div>
             </div>
           </div>
+
+          <div id="detail-cust-meta" class="detail-info-grid"></div>
         </div>
 
         <div id="detail-medical-banner" class="medical-alert-banner hidden" style="margin-bottom:14px;"></div>

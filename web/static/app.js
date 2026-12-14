@@ -574,6 +574,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (action === 'open-customer') {
       e.preventDefault();
       await openCustomerDetail(el.dataset.id);
+    } else if (action === 'open-edit-customer') {
+      openEditCustomerModal();
     } else if (action === 'pick-form-type') {
       openFormEditorModal(el.dataset.formType, null);
     } else if (action === 'edit-form') {
