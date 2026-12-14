@@ -359,7 +359,7 @@
             <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
                 <span class="muted small" style="font-weight:600;">Ödeme Geçmişi, Makbuzlar & Dekontlar</span>
-                <button type="button" id="print-combined-makbuz-btn" class="btn xs ghost hidden">Toplam Makbuz (3× A4)</button>
+                <button type="button" id="print-combined-makbuz-btn" class="btn xs ghost hidden">Toplam Makbuz</button>
               </div>
               <div id="detail-payments-list" class="stack-list"></div>
               <input id="attach-receipt-input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" class="hidden" />
@@ -1254,7 +1254,11 @@
     <div id="print-modal-dialog" class="modal-dialog wide">
       <div class="modal-toolbar no-print">
         <h3 id="print-modal-title" style="margin:0;">Yazdırılabilir Belge</h3>
-        <div class="pill-row">
+        <div class="pill-row" style="flex-wrap:wrap;gap:6px;">
+          <div id="print-makbuz-mode-toggle" class="view-toggle hidden" role="group" aria-label="Makbuz Kağıt Boyutu">
+            <button type="button" class="btn xs ghost" data-makbuz-mode="thermal80">🧾 80 mm Termal</button>
+            <button type="button" class="btn xs ghost" data-makbuz-mode="a4_3up">📄 A4 (3'lü)</button>
+          </div>
           <button type="button" id="do-print-btn" class="btn primary xs">Yazdır / PDF</button>
           <button type="button" class="btn ghost xs" data-close-modal="print-modal">Kapat</button>
         </div>

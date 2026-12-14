@@ -349,6 +349,8 @@ function printCashRegisterReport() {
 
   $('#print-modal-title').textContent = `Kasa Z-Raporu — ${periodLabel}`;
   $('#print-modal-dialog').classList.remove('makbuz-mode');
+  $('#print-modal-dialog').classList.remove('xl');
+  setPrintOrientation(false);
   $('#print-sheet').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:16px;">
       <div>

@@ -211,14 +211,21 @@ function buildMakbuzServicesLine(customer, rec, packagesOverride = null) {
     const activeOnly = allCustPkgs.filter((p) => !isPackageArchived(p));
     if (activeOnly.length > 0) pkgs = activeOnly;
   }
-  const items = pkgs.map((p) => {
+  const items = [];
+  const itemsList = [];
+  for (const p of pkgs) {
     const name = formatPackageServiceName(p, svcMap);
-    const zones = Array.isArray(p.zone_names) && p.zone_names.length ? ` [${p.zone_names.join(', ')}]` : '';
+    const zones = Array.isArray(p.zone_names) && p.zone_names.length ? p.zone_names.join(', ') : '';
     const meta = [];
     if (Number(p.total_sessions || 0) > 0) meta.push(`${p.total_sessions}s`);
     if (Number(p.package_price || 0) > 0) meta.push(formatMoney(p.package_price));
-    return `${name}${zones}${meta.length ? ` (${meta.join(' • ')})` : ''}`;
-  });
+    items.push(`${name}${zones ? ` [${zones}]` : ''}${meta.length ? ` (${meta.join(' • ')})` : ''}`);
+    itemsList.push({
+      title: name,
+      detail: [zones, Number(p.total_sessions || 0) > 0 ? `${p.total_sessions} seans` : ''].filter(Boolean).join(' • '),
+      price: Number(p.package_price || 0),
+    });
+  }
   const bundledProds = rec && Array.isArray(rec.product_items) ? rec.product_items : [];
   let prodSum = 0;
   for (const pr of bundledProds) {
@@ -226,18 +233,162 @@ function buildMakbuzServicesLine(customer, rec, packagesOverride = null) {
     prodSum += prTotal;
     const nm = pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name;
     items.push(`Ürün: ${nm}${prTotal > 0 ? ` (${formatMoney(prTotal)})` : ''}`);
+    itemsList.push({
+      title: `Ürün: ${nm}`,
+      detail: '',
+      price: prTotal,
+    });
+  }
+  if (!itemsList.length && rec && rec.description) {
+    itemsList.push({
+      title: rec.description,
+      detail: '',
+      price: Number(rec.total_amount || 0),
+    });
   }
   const pkgSum = pkgs.length
     ? pkgs.reduce((acc, p) => acc + Number(p.package_price || 0), 0) + prodSum
     : Number((rec && rec.total_amount) || 0);
   return {
     text: items.length ? items.join(' + ') : ((rec && rec.description) || '—'),
+    itemsList,
     count: pkgs.length + bundledProds.length || (rec ? 1 : 0),
     total: Math.round(pkgSum * 100) / 100,
   };
 }
 
-function renderMakbuz3Up({ customer, siraNo, dateStr, noteLine, servicesInfo, cashTotal, bankRows, grandTotal, modalTitle }) {
+function getSavedMakbuzFormat() {
+  try {
+    const saved = localStorage.getItem('salon_makbuz_format');
+    if (saved === 'a4_3up' || saved === 'thermal80') return saved;
+  } catch (_) {}
+  return 'thermal80';
+}
+
+function setMakbuzFormat(mode) {
+  const next = mode === 'a4_3up' ? 'a4_3up' : 'thermal80';
+  try {
+    localStorage.setItem('salon_makbuz_format', next);
+  } catch (_) {}
+  if (state.activeMakbuzCtx) {
+    renderMakbuz3Up(state.activeMakbuzCtx);
+  }
+}
+
+function buildThermal80MakbuzHTML(ctx) {
+  const { customer, siraNo, dateStr, dateTimeStr, noteText, remainingDebt, servicesInfo, paymentLines, grandTotal } = ctx;
+  const prof = state.salonProfile || {};
+  const salonName = prof.display_name || prof.salon_name || (state.user && state.user.full_name) || 'MinimalDerma';
+  const salonTagline = prof.tagline || 'Epilasyon & Güzellik Merkezi';
+  const salonAddr = prof.address || '';
+  const salonPhone = prof.phone || '';
+  const wordsText = amountToTurkishWords(grandTotal);
+
+  const svcRowsHTML = (servicesInfo && Array.isArray(servicesInfo.itemsList) && servicesInfo.itemsList.length)
+    ? servicesInfo.itemsList.map((it) => `
+        <div class="th-item">
+          <div class="th-item-row">
+            <span class="th-item-name">• ${escapeHTML(it.title)}</span>
+            ${it.price > 0 ? `<span class="th-item-amt">${escapeHTML(formatMoney(it.price))}</span>` : ''}
+          </div>
+          ${it.detail ? `<div class="th-item-sub">${escapeHTML(it.detail)}</div>` : ''}
+        </div>`).join('')
+    : `<div class="th-item"><div class="th-item-name">${escapeHTML((servicesInfo && servicesInfo.text) || '—')}</div></div>`;
+
+  const payLines = Array.isArray(paymentLines) && paymentLines.length
+    ? paymentLines
+    : [{ methodLabel: 'Tahsilat', amount: grandTotal, reference: '' }];
+  const payRowsHTML = payLines.map((pl) => `
+    <div class="th-kv">
+      <span>${escapeHTML(pl.methodLabel)}${pl.reference ? ` (${escapeHTML(pl.reference)})` : ''}</span>
+      <strong>${escapeHTML(formatMoney(pl.amount))}</strong>
+    </div>`).join('');
+
+  const remNum = Number(remainingDebt || 0);
+  const debtBoxHTML = remNum > 0.005
+    ? `<div class="th-debt-box"><span>KALAN BORÇ</span><strong>${escapeHTML(formatMoney(remNum))}</strong></div>`
+    : `<div class="th-debt-box th-debt-paid"><span>DURUM</span><strong>BORÇ KAPANDI ✓</strong></div>`;
+
+  return `
+    <div class="thermal-preview-stage">
+      <div class="thermal-receipt-80">
+        <div class="th-head">
+          <div class="th-brand">${escapeHTML(salonName)}</div>
+          ${salonTagline ? `<div class="th-sub">${escapeHTML(salonTagline)}</div>` : ''}
+          ${salonAddr ? `<div class="th-sub">${escapeHTML(salonAddr)}</div>` : ''}
+          ${salonPhone ? `<div class="th-sub">Tel: ${escapeHTML(salonPhone)}</div>` : ''}
+        </div>
+
+        <div class="th-hr-double"></div>
+        <div class="th-doc-title">TAHSİLAT MAKBUZU</div>
+        <div class="th-hr-dash"></div>
+
+        <div class="th-kv"><span>Sıra No</span><strong class="th-mono">#${escapeHTML(siraNo)}</strong></div>
+        <div class="th-kv"><span>Tarih</span><span>${escapeHTML(dateTimeStr || dateStr)}</span></div>
+        <div class="th-kv"><span>Sayın</span><strong>${escapeHTML(customer.full_name || '')}</strong></div>
+        ${customer.phone ? `<div class="th-kv"><span>Telefon</span><span>${escapeHTML(customer.phone)}</span></div>` : ''}
+        ${customer.tc_kimlik_no ? `<div class="th-kv"><span>T.C. No</span><span>${escapeHTML(customer.tc_kimlik_no)}</span></div>` : ''}
+
+        <div class="th-hr-dash"></div>
+        <div class="th-sec-title">ALINAN HİZMETLER VE DETAYLARI</div>
+        ${svcRowsHTML}
+        ${servicesInfo && servicesInfo.total > 0 ? `<div class="th-kv th-pkg-total"><span>Paket / İşlem Toplamı</span><strong>${escapeHTML(formatMoney(servicesInfo.total))}</strong></div>` : ''}
+
+        <div class="th-hr-dash"></div>
+        <div class="th-sec-title">ÖDEME DÖKÜMÜ</div>
+        ${payRowsHTML}
+
+        <div class="th-grand-total">
+          <span>TOPLAM TAHSİLAT</span>
+          <strong>${escapeHTML(formatMoney(grandTotal))}</strong>
+        </div>
+        <div class="th-words">${escapeHTML(wordsText)} TL tahsil edilmiştir.</div>
+
+        ${noteText ? `<div class="th-note"><strong>Açıklama:</strong> ${escapeHTML(noteText)}</div>` : ''}
+        ${debtBoxHTML}
+
+        <div class="th-hr-dash"></div>
+        <div class="th-sign-row">
+          <div>
+            <div class="th-sign-lbl">Teslim Alan</div>
+            <div class="th-sign-line"></div>
+          </div>
+          <div>
+            <div class="th-sign-lbl">Teslim Eden</div>
+            <div class="th-sign-line"></div>
+          </div>
+        </div>
+        <div class="th-foot">
+          <div>Teşekkür ederiz</div>
+          <div>Mali değeri yoktur • Bilgi amaçlı tahsilat makbuzudur</div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderMakbuz3Up(ctx) {
+  state.activeMakbuzCtx = ctx;
+  const mode = getSavedMakbuzFormat();
+
+  const modeToggle = $('#print-makbuz-mode-toggle');
+  if (modeToggle) {
+    modeToggle.classList.remove('hidden');
+    modeToggle.querySelectorAll('[data-makbuz-mode]').forEach((b) => {
+      b.classList.toggle('active-filter', b.dataset.makbuzMode === mode);
+    });
+  }
+
+  $('#print-modal-dialog').classList.remove('xl');
+  if (mode === 'thermal80') {
+    const baseTitle = String(ctx.modalTitle || 'Tahsilat Makbuzu').replace(/\s*\(A4[^)]*\)/i, '');
+    $('#print-modal-title').textContent = `${baseTitle} (80 mm Termal)`;
+    setPrintOrientation(false, '0', '80mm');
+    $('#print-sheet').innerHTML = buildThermal80MakbuzHTML(ctx);
+    $('#print-modal').classList.remove('hidden');
+    return;
+  }
+
+  const { customer, siraNo, dateStr, noteLine, servicesInfo, cashTotal, bankRows, grandTotal, modalTitle } = ctx;
   const prof = state.salonProfile || {};
   const salonName = prof.display_name || prof.salon_name || (state.user && state.user.full_name) || 'MinimalDerma';
   const salonTagline = prof.tagline || 'Epilasyon & Güzellik Merkezi';
@@ -326,9 +477,9 @@ function renderMakbuz3Up({ customer, siraNo, dateStr, noteLine, servicesInfo, ca
       </div>
     </div>`;
 
-  $('#print-modal-title').textContent = modalTitle || 'Tahsilat Makbuzu (A4 — 3 Adet)';
-  $('#print-modal-dialog').classList.remove('xl');
-  setPrintOrientation(false, '5mm 7mm');
+  const baseTitle = String(modalTitle || 'Tahsilat Makbuzu').replace(/\s*\(A4[^)]*\)/i, '');
+  $('#print-modal-title').textContent = `${baseTitle} (A4 — 3 Adet)`;
+  setPrintOrientation(false, '5mm 7mm', 'makbuz-a4');
   $('#print-sheet').innerHTML = `
     <div class="makbuz-a4-stack">
       ${singleMakbuzHTML}
@@ -376,6 +527,9 @@ async function openPaymentMakbuz(txId) {
   const txDateStr = Number.isNaN(txDateObj.getTime())
     ? formatDateTR(todayISO())
     : `${String(txDateObj.getDate()).padStart(2, '0')} / ${String(txDateObj.getMonth() + 1).padStart(2, '0')} / ${txDateObj.getFullYear()}`;
+  const txDateTimeStr = Number.isNaN(txDateObj.getTime())
+    ? formatDateTR(todayISO())
+    : `${String(txDateObj.getDate()).padStart(2, '0')}.${String(txDateObj.getMonth() + 1).padStart(2, '0')}.${txDateObj.getFullYear()} ${String(txDateObj.getHours()).padStart(2, '0')}:${String(txDateObj.getMinutes()).padStart(2, '0')}`;
   const servicesInfo = buildMakbuzServicesLine(c, rec, pkgsForMakbuz);
   const noteParts = [];
   if (tx.note) noteParts.push(tx.note);
@@ -387,8 +541,14 @@ async function openPaymentMakbuz(txId) {
 
   let cashTotal = 0;
   const bankRows = [];
+  const paymentLines = [];
   for (const sp of Array.isArray(tx.splits) ? tx.splits : []) {
     const amt = Number(sp.amount || 0);
+    paymentLines.push({
+      methodLabel: METHOD_LABELS[sp.method] || sp.method || 'Ödeme',
+      amount: amt,
+      reference: sp.reference || '',
+    });
     if (sp.method === 'cash') {
       cashTotal += amt;
     } else {
@@ -407,12 +567,16 @@ async function openPaymentMakbuz(txId) {
     customer: c,
     siraNo: formatMakbuzSiraNo(tx.id),
     dateStr: txDateStr,
+    dateTimeStr: txDateTimeStr,
+    noteText: tx.note || '',
+    remainingDebt: recRemaining,
     noteLine: noteParts.join(' • '),
     servicesInfo,
     cashTotal,
     bankRows,
+    paymentLines,
     grandTotal: Number(tx.total_amount || 0),
-    modalTitle: 'Tahsilat Makbuzu (A4 — 3 Adet)',
+    modalTitle: 'Tahsilat Makbuzu',
   });
 }
 
@@ -433,23 +597,31 @@ function openCombinedCustomerMakbuz(receivableId = null) {
 
   const now = new Date();
   const dateStr = `${String(now.getDate()).padStart(2, '0')} / ${String(now.getMonth() + 1).padStart(2, '0')} / ${now.getFullYear()}`;
+  const dateTimeStr = `${String(now.getDate()).padStart(2, '0')}.${String(now.getMonth() + 1).padStart(2, '0')}.${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const servicesInfo = buildMakbuzServicesLine(c, targetRec || null);
 
   let cashTotal = 0;
   let grandTotal = 0;
   const bankByMethod = new Map();
+  const allByMethod = new Map();
   for (const tx of collections) {
     grandTotal += Number(tx.total_amount || 0);
     for (const sp of Array.isArray(tx.splits) ? tx.splits : []) {
       const amt = Number(sp.amount || 0);
+      const label = METHOD_LABELS[sp.method] || sp.method || 'Diğer';
+      allByMethod.set(label, (allByMethod.get(label) || 0) + amt);
       if (sp.method === 'cash') {
         cashTotal += amt;
       } else {
-        const label = METHOD_LABELS[sp.method] || sp.method || 'Diğer';
         bankByMethod.set(label, (bankByMethod.get(label) || 0) + amt);
       }
     }
   }
+  const paymentLines = Array.from(allByMethod.entries()).map(([methodLabel, amt]) => ({
+    methodLabel,
+    amount: Math.round(amt * 100) / 100,
+    reference: '',
+  }));
   const bankRows = Array.from(bankByMethod.entries()).map(([banka, amt]) => ({
     banka,
     sube: '',
@@ -470,12 +642,16 @@ function openCombinedCustomerMakbuz(receivableId = null) {
     customer: c,
     siraNo: formatMakbuzSiraNo(collections[0].id),
     dateStr,
+    dateTimeStr,
+    noteText: `Toplu Tahsilat (${collections.length} İşlem)`,
+    remainingDebt: remainingAmt,
     noteLine: noteParts.join(' • '),
     servicesInfo,
     cashTotal: Math.round(cashTotal * 100) / 100,
     bankRows,
+    paymentLines,
     grandTotal: Math.round(grandTotal * 100) / 100,
-    modalTitle: targetRec ? 'Paket Toplam Tahsilat Makbuzu (A4 — 3 Adet)' : 'Toplam Tahsilat Makbuzu (A4 — 3 Adet)',
+    modalTitle: targetRec ? 'Paket Toplam Tahsilat Makbuzu' : 'Toplam Tahsilat Makbuzu',
   });
 }
 

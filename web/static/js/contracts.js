@@ -532,12 +532,23 @@ async function saveActiveForm(andPrint) {
   }
 }
 
-function setPrintOrientation(landscape, customMargin) {
+function setPrintOrientation(landscape, customMargin, pageSize) {
   let tag = document.getElementById('print-orientation-style');
   if (!tag) {
     tag = document.createElement('style');
     tag.id = 'print-orientation-style';
     document.head.appendChild(tag);
+  }
+  const sheet = $('#print-sheet');
+  const modeToggle = $('#print-makbuz-mode-toggle');
+  if (pageSize === '80mm') {
+    sheet?.classList.add('thermal-80-mode');
+    tag.textContent = `@media print { @page { size: 80mm auto; margin: 0; } }`;
+    return;
+  }
+  sheet?.classList.remove('thermal-80-mode');
+  if (pageSize !== 'makbuz-a4') {
+    modeToggle?.classList.add('hidden');
   }
   const margin = customMargin || (landscape ? '8mm' : '10mm');
   tag.textContent = landscape

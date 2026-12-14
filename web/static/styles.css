@@ -1778,6 +1778,167 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
   }
 }
 
+/* 80 mm Thermal POS Receipt Styles (High-Contrast Monochrome) */
+.thermal-preview-stage {
+  display: flex;
+  justify-content: center;
+  padding: 12px 8px;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
+}
+.thermal-receipt-80 {
+  width: 78mm;
+  max-width: 100%;
+  background: #ffffff;
+  color: #000000;
+  border: 1px dashed #94a3b8;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  padding: 4mm 3.5mm 7mm;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 11px;
+  line-height: 1.35;
+  box-sizing: border-box;
+}
+.th-head {
+  text-align: center;
+}
+.th-brand {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #000000;
+}
+.th-sub {
+  font-size: 10px;
+  color: #000000;
+  margin-top: 1px;
+}
+.th-hr-double {
+  border-top: 2px solid #000000;
+  margin: 6px 0 4px;
+}
+.th-hr-dash {
+  border-top: 1px dashed #000000;
+  margin: 6px 0;
+}
+.th-doc-title {
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #000000;
+}
+.th-sec-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  margin-bottom: 4px;
+  color: #000000;
+}
+.th-kv {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 2px 0;
+  font-size: 11px;
+  color: #000000;
+}
+.th-kv span:last-child,
+.th-kv strong:last-child {
+  text-align: right;
+}
+.th-mono {
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 12px;
+}
+.th-item {
+  margin-bottom: 4px;
+}
+.th-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px;
+}
+.th-item-name {
+  font-weight: 600;
+  word-break: break-word;
+}
+.th-item-amt {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.th-item-sub {
+  font-size: 9.8px;
+  padding-left: 8px;
+  color: #111111;
+}
+.th-pkg-total {
+  margin-top: 4px;
+  padding-top: 3px;
+  border-top: 1px dotted #000000;
+  font-size: 10.5px;
+}
+.th-grand-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+  padding: 5px 6px;
+  border-top: 2px solid #000000;
+  border-bottom: 2px solid #000000;
+  font-size: 13px;
+  font-weight: 800;
+  color: #000000;
+}
+.th-words {
+  margin-top: 5px;
+  font-size: 10px;
+  font-style: italic;
+  text-align: center;
+  color: #000000;
+}
+.th-note {
+  margin-top: 5px;
+  font-size: 10px;
+  word-break: break-word;
+  color: #000000;
+}
+.th-debt-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+  padding: 4px 6px;
+  border: 1.5px solid #000000;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #000000;
+}
+.th-sign-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 8px;
+  text-align: center;
+}
+.th-sign-lbl {
+  font-size: 9.5px;
+  font-weight: 600;
+}
+.th-sign-line {
+  border-bottom: 1px dotted #000000;
+  height: 18px;
+}
+.th-foot {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 9.5px;
+  line-height: 1.35;
+  color: #000000;
+}
+
 @media print {
   body * { visibility: hidden; }
   #print-sheet, #print-sheet * { visibility: visible; }
@@ -1786,6 +1947,36 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
     inset: 0;
     border: 0;
     padding: 4px 8px;
+    background: #fff;
+  }
+  #print-sheet.thermal-80-mode {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: auto;
+    bottom: auto;
+    width: 78mm;
+    max-width: 78mm;
+    height: auto;
+    padding: 0;
+    margin: 0;
+    background: #fff;
+  }
+  #print-sheet.thermal-80-mode .thermal-preview-stage {
+    display: block;
+    padding: 0;
+    margin: 0;
+    background: #fff;
+    border-radius: 0;
+  }
+  #print-sheet.thermal-80-mode .thermal-receipt-80 {
+    width: 72mm;
+    max-width: 72mm;
+    margin: 0 auto;
+    padding: 2mm 1mm 8mm;
+    border: 0;
+    box-shadow: none;
+    color: #000;
     background: #fff;
   }
   .makbuz-card {

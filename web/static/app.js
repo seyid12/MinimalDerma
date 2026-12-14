@@ -541,6 +541,12 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const makbuzModeBtn = e.target.closest('[data-makbuz-mode]');
+    if (makbuzModeBtn && typeof setMakbuzFormat === 'function') {
+      setMakbuzFormat(makbuzModeBtn.dataset.makbuzMode || 'thermal80');
+      return;
+    }
+
     const closeBtn = e.target.closest('[data-close-modal]');
     if (closeBtn) {
       $(`#${closeBtn.dataset.closeModal}`)?.classList.add('hidden');
