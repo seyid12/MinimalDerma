@@ -244,6 +244,12 @@ func (h *Handler) CreateCustomer(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "full_name and valid E.164 phone (e.g. +905551234567) are required")
 		return
 	}
+	cleanTC, tcErr := normalizeAndValidateTCKimlikNo(req.TCKimlikNo)
+	if tcErr != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", tcErr.Error())
+		return
+	}
+	req.TCKimlikNo = cleanTC
 
 	waOptIn := true
 	if req.WhatsAppOptIn != nil {
@@ -425,7 +431,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 			if claims.Role == auth.RoleSpecialist {
 				conds = append(conds, fmt.Sprintf("full_name ILIKE $%d", pIdx))
 			} else {
-				conds = append(conds, fmt.Sprintf("(full_name ILIKE $%d OR phone ILIKE $%d OR COALESCE(email, '') ILIKE $%d)", pIdx, pIdx, pIdx))
+				conds = append(conds, fmt.Sprintf("(full_name ILIKE $%d OR phone ILIKE $%d OR tc_kimlik_no ILIKE $%d OR COALESCE(email, '') ILIKE $%d)", pIdx, pIdx, pIdx, pIdx))
 			}
 		}
 
@@ -680,7 +686,11 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 			cur.SkinTypeNotes = strings.TrimSpace(*req.SkinTypeNotes)
 		}
 		if req.TCKimlikNo != nil {
-			cur.TCKimlikNo = strings.TrimSpace(*req.TCKimlikNo)
+			cleanTC, tcErr := normalizeAndValidateTCKimlikNo(*req.TCKimlikNo)
+			if tcErr != nil {
+				return errors.New("validation:" + tcErr.Error())
+			}
+			cur.TCKimlikNo = cleanTC
 		}
 		if req.BirthDate != nil {
 			v := strings.TrimSpace(*req.BirthDate)
@@ -763,6 +773,29 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, http.StatusOK, updated)
+}
+
+// normalizeAndValidateTCKimlikNo strips whitespace/dashes and checks that any non-empty
+// Turkish T.C. Kimlik No / YKN is an 11-digit number not starting with 0.
+func normalizeAndValidateTCKimlikNo(raw string) (string, error) {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(raw) {
+		if r == ' ' || r == '-' {
+			continue
+		}
+		if r < '0' || r > '9' {
+			return "", errors.New("T.C. Kimlik No yalnızca rakamlardan oluşmalıdır")
+		}
+		b.WriteRune(r)
+	}
+	clean := b.String()
+	if clean == "" {
+		return "", nil
+	}
+	if len(clean) != 11 || clean[0] == '0' {
+		return "", errors.New("T.C. Kimlik No 11 haneli rakam olmalıdır (0 ile başlayamaz)")
+	}
+	return clean, nil
 }
 
 // maskCustomerForSpecialist redacts contact PII and financial debt balance for

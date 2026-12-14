@@ -135,7 +135,7 @@
         <div id="customers-list-wrap">
         <div class="toolbar">
           <div class="search-group">
-            <input id="cust-search" class="search-input" type="search" placeholder="Müşteri adı veya telefon ara..." />
+            <input id="cust-search" class="search-input" type="search" placeholder="Müşteri adı, telefon veya T.C. ara..." />
             <button id="filter-overdue-btn" class="btn ghost" type="button">Geciken & Bugün</button>
             <select id="cust-sort" class="toolbar-select" title="Sıralama">
               <option value="priority">Sırala: Öncelik (Geciken → Yeni)</option>
@@ -1029,9 +1029,14 @@
         <label>Ad Soyad
           <input name="full_name" placeholder="Ayşe Yılmaz" required />
         </label>
-        <label>Telefon
-          <input name="phone" placeholder="+905551234567" required />
-        </label>
+        <div class="grid-2">
+          <label>Telefon
+            <input name="phone" placeholder="+905551234567" required />
+          </label>
+          <label>T.C. Kimlik No (Opsiyonel)
+            <input name="tc_kimlik_no" inputmode="numeric" maxlength="11" placeholder="11 haneli T.C. Kimlik No" />
+          </label>
+        </div>
         <label>Özel / Tercih Edilen Personel (Opsiyonel)
           <select id="new-cust-staff-select" data-staff-select="new-cust-staff-manual"></select>
         </label>
@@ -1284,12 +1289,15 @@
         <button type="button" class="btn xs ghost" data-close-modal="edit-customer-modal">Kapat</button>
       </div>
       <form id="edit-customer-form" class="form-stack">
-        <div class="grid-2">
+        <div class="grid-3">
           <label>Ad Soyad
             <input name="full_name" id="edit-cust-name" required />
           </label>
           <label>Telefon
             <input name="phone" id="edit-cust-phone" required />
+          </label>
+          <label>T.C. Kimlik No
+            <input name="tc_kimlik_no" id="edit-cust-tc" inputmode="numeric" maxlength="11" placeholder="11 haneli T.C." />
           </label>
         </div>
         <div class="grid-2">

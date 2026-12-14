@@ -1364,6 +1364,7 @@ function openEditCustomerModal() {
   if (!c) return;
   $('#edit-cust-name').value = c.full_name || '';
   $('#edit-cust-phone').value = c.phone || '';
+  if ($('#edit-cust-tc')) $('#edit-cust-tc').value = c.tc_kimlik_no || '';
   $('#edit-cust-address').value = c.address || '';
   if ($('#edit-cust-birth')) $('#edit-cust-birth').value = c.birth_date || '';
   $('#edit-cust-skin').value = c.skin_type_notes || '';

@@ -31,3 +31,17 @@ func TestNormalizeMedicalFlags(t *testing.T) {
 		t.Fatalf("unexpected normalized flags: %#v", got)
 	}
 }
+
+func TestNormalizeAndValidateTCKimlikNo(t *testing.T) {
+	if got, err := normalizeAndValidateTCKimlikNo("   "); err != nil || got != "" {
+		t.Fatalf("expected empty optional T.C. to succeed, got %q err=%v", got, err)
+	}
+	if got, err := normalizeAndValidateTCKimlikNo("123 456 789-01"); err != nil || got != "12345678901" {
+		t.Fatalf("expected stripped 11-digit T.C., got %q err=%v", got, err)
+	}
+	for _, bad := range []string{"01234567890", "1234567890", "123456789012", "1234567890a"} {
+		if _, err := normalizeAndValidateTCKimlikNo(bad); err == nil {
+			t.Fatalf("expected validation error for invalid T.C. %q", bad)
+		}
+	}
+}

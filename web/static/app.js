@@ -211,9 +211,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const preferredStaff = await resolveStaffPickerValue('#new-cust-staff-select', '#new-cust-staff-manual');
       const medFlags = typeof readMedicalFlagCheckboxes === 'function' ? readMedicalFlagCheckboxes('#new-cust-med-flags') : [];
       const birthDate = String(fd.get('birth_date') || '').trim();
+      const tcKimlikNo = String(fd.get('tc_kimlik_no') || '').replace(/[\s-]/g, '');
+      if (tcKimlikNo && !/^[1-9]\d{10}$/.test(tcKimlikNo)) {
+        throw new Error('T.C. Kimlik No 11 haneli rakam olmalıdır (0 ile başlayamaz).');
+      }
       const payload = {
         full_name: String(fd.get('full_name') || '').trim(),
         phone: normalizePhoneE164(fd.get('phone')),
+        tc_kimlik_no: tcKimlikNo,
         birth_date: birthDate || null,
         skin_type_notes: String(fd.get('skin_type_notes') || '').trim(),
         preferred_staff_name: preferredStaff,
@@ -352,11 +357,16 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const preferredStaff = await resolveStaffPickerValue('#edit-cust-staff-select', '#edit-cust-staff-manual');
       const medFlags = typeof readMedicalFlagCheckboxes === 'function' ? readMedicalFlagCheckboxes('#edit-cust-med-flags') : [];
+      const tcKimlikNo = String(fd.get('tc_kimlik_no') || '').replace(/[\s-]/g, '');
+      if (tcKimlikNo && !/^[1-9]\d{10}$/.test(tcKimlikNo)) {
+        throw new Error('T.C. Kimlik No 11 haneli rakam olmalıdır (0 ile başlayamaz).');
+      }
       await api(`/api/v1/customers/${state.selectedCustomerId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           full_name: String(fd.get('full_name') || '').trim(),
           phone: normalizePhoneE164(fd.get('phone')),
+          tc_kimlik_no: tcKimlikNo,
           address: String(fd.get('address') || '').trim(),
           birth_date: String(fd.get('birth_date') || '').trim(),
           skin_type_notes: String(fd.get('skin_type_notes') || '').trim(),

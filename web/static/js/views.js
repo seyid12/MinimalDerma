@@ -96,7 +96,7 @@ function renderCustomersList() {
               <strong>${escapeHTML(c.full_name)}</strong>
               ${typeof hasMedicalWarning === 'function' && hasMedicalWarning(c) ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML([...(c.medical_flags || []), c.medical_alert || ''].filter(Boolean).join(' • ')) + '">⚕️ Medikal</span>' : ''}
               ${c.is_blacklisted ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML(c.blacklist_reason || 'Kara Liste') + '">Kara Liste</span>' : ''}
-              <div class="muted small">${escapeHTML(c.phone)}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
+              <div class="muted small">${escapeHTML(c.phone)}${!isSpec && c.tc_kimlik_no ? ` • T.C: ${escapeHTML(c.tc_kimlik_no)}` : ''}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
             </td>
             <td>${sessHTML}</td>
             <td>${payHTML}</td>
@@ -1504,7 +1504,7 @@ function renderArchiveTab() {
               <strong>${escapeHTML(c.full_name)}</strong>
               ${typeof hasMedicalWarning === 'function' && hasMedicalWarning(c) ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML([...(c.medical_flags || []), c.medical_alert || ''].filter(Boolean).join(' • ')) + '">⚕️ Medikal</span>' : ''}
               ${c.is_blacklisted ? '<span class="badge overdue" style="margin-left:6px;" title="' + escapeHTML(c.blacklist_reason || 'Kara Liste') + '">Kara Liste</span>' : ''}
-              <div class="muted small">${escapeHTML(c.phone)}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
+              <div class="muted small">${escapeHTML(c.phone)}${!isSpecialistRole() && c.tc_kimlik_no ? ` • T.C: ${escapeHTML(c.tc_kimlik_no)}` : ''}${c.preferred_staff_name ? ` • Özel Personel: ${escapeHTML(c.preferred_staff_name)}` : ''}</div>
             </td>
             <td>${cnt > 0 ? `${cnt} tamamlanan paket` : 'Tamamlanan paketler'} (${Number(c.total_sessions || 0)} seans)</td>
             <td><span class="badge confirmed">Tamamlandı & Ödendi</span></td>
