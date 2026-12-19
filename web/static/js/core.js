@@ -169,7 +169,7 @@ function normalizePhoneE164(raw) {
 }
 
 function formatMoney(v) {
-  return `${Number(v || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ₺`;
+  return `${Number(v || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 }
 
 function todayISO(offsetDays = 0) {

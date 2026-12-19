@@ -1135,7 +1135,7 @@ function openEditPackageModal(pkgId) {
   $('#edit-pkg-manual-subtype').value = '';
   $('#edit-pkg-total').value = Number(pkg.total_sessions || 1);
   $('#edit-pkg-remaining').value = Number(pkg.remaining_sessions || 0);
-  $('#edit-pkg-price').value = Number(pkg.package_price || 0);
+  $('#edit-pkg-price').value = Number(pkg.package_price || 0).toFixed(2);
   populateStaffPicker('#edit-pkg-staff-select', '#edit-pkg-staff-manual', pkg.assigned_staff_name || '', '— Belirtilmedi (Müşteri tercihi) —');
   renderEditPkgSubTypes(pkg.service_id, pkg.sub_type || '');
   renderEditPkgZones(pkg.service_id, pkg.zone_names || []);
@@ -1164,7 +1164,7 @@ function buildEditBundleItemHTML(idx, pkg) {
 
   const totalVal = pkg ? Number(pkg.total_sessions || 1) : 6;
   const remVal = pkg ? Number(pkg.remaining_sessions || 0) : totalVal;
-  const priceVal = pkg ? Number(pkg.package_price || 0) : 0;
+  const priceVal = pkg ? Number(pkg.package_price || 0).toFixed(2) : '0';
 
   return `
     <div class="sale-item-card" data-eb-item data-pkg-id="${escapeHTML(pkg ? pkg.id : '')}">
