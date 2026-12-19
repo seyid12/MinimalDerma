@@ -274,6 +274,7 @@
             </div>
             <div class="pill-row">
               <button id="detail-header-sale-btn" class="btn primary" type="button">+ Yeni Satış</button>
+              <button id="detail-header-product-btn" class="btn accent" type="button">+ Ürün Sat</button>
               <button id="detail-wa-btn" class="btn wa-btn" type="button" title="Müşteriye WhatsApp mesajı gönder">WhatsApp</button>
               <div id="detail-more-menu" class="action-menu">
                 <button type="button" class="btn ghost action-menu-trigger" data-menu-toggle aria-haspopup="menu" aria-expanded="false">⋯ Diğer</button>
@@ -1083,10 +1084,12 @@
         <div id="sale-items-list" class="stack-list"></div>
 
         <div class="sale-items-head" style="margin-top:6px;">
-          <span class="small muted" style="font-weight:600;">Paket İçi Ürünler (Opsiyonel)</span>
-          <button type="button" id="add-sale-product-btn" class="btn xs ghost">+ Pakete Ürün Ekle</button>
+          <span class="small muted" style="font-weight:600;">Ürünler (Opsiyonel — alt alta birden fazla ürün ekleyebilirsiniz)</span>
         </div>
         <div id="sale-products-list" class="stack-list"></div>
+        <div>
+          <button type="button" id="add-sale-product-btn" class="btn xs ghost">+ Ürün Ekle</button>
+        </div>
 
         <label>Seanslara Girecek / Sorumlu Personel (Opsiyonel)
           <select id="sale-staff-select" data-staff-select="sale-staff-manual"></select>
@@ -1581,9 +1584,16 @@
         <button type="button" class="btn xs ghost" data-close-modal="product-sale-modal">Kapat</button>
       </div>
       <form id="product-sale-form" class="form-stack">
+        <div class="prod-compact-grid muted small" style="padding:0 10px;font-weight:600;">
+          <span>#</span>
+          <span>Ürün</span>
+          <span>Adet</span>
+          <span>Birim Fiyat (₺)</span>
+          <span></span>
+        </div>
         <div id="product-sale-items" class="stack-list"></div>
         <div>
-          <button type="button" id="add-product-row-btn" class="btn xs ghost">+ Başka Ürün Ekle</button>
+          <button type="button" id="add-product-row-btn" class="btn xs ghost">+ Ürün Ekle</button>
         </div>
 
         <label>Ödeme Şekli

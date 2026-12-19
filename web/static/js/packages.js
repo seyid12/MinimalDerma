@@ -388,11 +388,12 @@ function syncSaleItemRowUI(rowEl) {
 
 function refreshSaleItemsChrome() {
   const rows = Array.from(document.querySelectorAll('#sale-items-list [data-sale-item]'));
+  const prodCount = document.querySelectorAll('#sale-products-list [data-prod-row]').length;
   rows.forEach((row, idx) => {
     const titleEl = row.querySelector('[data-sale-item-title]');
     if (titleEl) titleEl.textContent = `Hizmet #${idx + 1}`;
     const rmBtn = row.querySelector('[data-sale-remove-item]');
-    if (rmBtn) rmBtn.classList.toggle('hidden', rows.length <= 1);
+    if (rmBtn) rmBtn.classList.toggle('hidden', rows.length <= 1 && prodCount === 0);
   });
   updateSalePreview();
 }
@@ -413,11 +414,11 @@ function refreshSaleProductsChrome() {
   const rows = Array.from(document.querySelectorAll('#sale-products-list [data-prod-row]'));
   rows.forEach((row, i) => {
     const lbl = row.querySelector('[data-prod-idx]');
-    if (lbl) lbl.textContent = `${i + 1}. Ürün`;
+    if (lbl) lbl.textContent = `${i + 1}.`;
     const rm = row.querySelector('[data-prod-remove]');
     if (rm) rm.classList.remove('hidden');
   });
-  updateSalePreview();
+  refreshSaleItemsChrome();
 }
 
 function addSaleProductRow() {
@@ -1387,27 +1388,19 @@ function buildProductSaleRowHTML(idx) {
     : '';
   const defaultIsManual = state.products.length === 0;
   return `
-    <div class="sale-item-card" data-prod-row>
-      <div class="sale-item-head">
-        <strong class="small" data-prod-idx>${idx}. Ürün</strong>
-        <button type="button" class="btn xs danger-outline hidden" data-prod-remove>Kaldır</button>
-      </div>
-      <label>Ürün Seçin veya Manuel Yazın
-        <select data-prod-field="select">
+    <div class="prod-compact-row" data-prod-row>
+      <div class="prod-compact-grid">
+        <span class="prod-compact-idx muted small" data-prod-idx>${idx}.</span>
+        <select data-prod-field="select" aria-label="Ürün seçin">
           ${options}
-          <option value="${MANUAL_OPTION}" ${defaultIsManual ? 'selected' : ''}>+ Listede yok — Manuel ürün yaz...</option>
+          <option value="${MANUAL_OPTION}" ${defaultIsManual ? 'selected' : ''}>+ Manuel ürün yaz...</option>
         </select>
-      </label>
-      <label class="${defaultIsManual ? '' : 'hidden'}" data-prod-manual-wrap>Ürün Adı (Elle Girin)
-        <input data-prod-field="manual" placeholder="Örn: Güneş Kremi SPF 50, C Vitamini Serumu..." ${defaultIsManual ? 'required' : ''} />
-      </label>
-      <div class="grid-2">
-        <label>Adet
-          <input data-prod-field="qty" type="number" min="1" max="99" value="1" required />
-        </label>
-        <label>Birim Fiyat (₺)
-          <input data-prod-field="price" type="number" min="0.01" step="0.01" value="" placeholder="Örn: 650" required />
-        </label>
+        <input data-prod-field="qty" type="number" min="1" max="99" value="1" title="Adet" aria-label="Adet" required />
+        <input data-prod-field="price" type="number" min="0.01" step="0.01" value="" placeholder="Fiyat (₺)" title="Birim Fiyat (₺)" aria-label="Birim Fiyat" required />
+        <button type="button" class="btn xs danger-outline hidden" data-prod-remove title="Bu ürünü kaldır">×</button>
+      </div>
+      <div class="${defaultIsManual ? '' : 'hidden'}" data-prod-manual-wrap style="margin-top:6px;">
+        <input data-prod-field="manual" placeholder="Ürün adını yazın (Örn: Güneş Kremi SPF 50, Başlık...)" ${defaultIsManual ? 'required' : ''} />
       </div>
     </div>`;
 }
@@ -1432,7 +1425,7 @@ function refreshProductSaleChrome() {
   const rows = Array.from(document.querySelectorAll('#product-sale-items [data-prod-row]'));
   rows.forEach((row, i) => {
     const lbl = row.querySelector('[data-prod-idx]');
-    if (lbl) lbl.textContent = `${i + 1}. Ürün`;
+    if (lbl) lbl.textContent = `${i + 1}.`;
     const rm = row.querySelector('[data-prod-remove]');
     if (rm) rm.classList.toggle('hidden', rows.length <= 1);
   });

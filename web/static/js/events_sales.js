@@ -235,7 +235,8 @@ function initSalesAndPackageEvents() {
     const rmBtn = e.target.closest('[data-sale-remove-item]');
     if (!rmBtn) return;
     const rows = document.querySelectorAll('#sale-items-list [data-sale-item]');
-    if (rows.length <= 1) return;
+    const prodCount = document.querySelectorAll('#sale-products-list [data-prod-row]').length;
+    if (rows.length <= 1 && prodCount === 0) return;
     rmBtn.closest('[data-sale-item]')?.remove();
     refreshSaleItemsChrome();
   });
@@ -266,8 +267,9 @@ function initSalesAndPackageEvents() {
     e.preventDefault();
     if (!state.selectedCustomerId) return;
     const itemRows = Array.from(document.querySelectorAll('#sale-items-list [data-sale-item]'));
-    if (!itemRows.length) {
-      showToast('En az bir hizmet eklemelisiniz.', 'error');
+    const saleProdRowsInitial = Array.from(document.querySelectorAll('#sale-products-list [data-prod-row]'));
+    if (!itemRows.length && !saleProdRowsInitial.length) {
+      showToast('En az bir hizmet veya ürün eklemelisiniz.', 'error');
       return;
     }
 
@@ -365,7 +367,66 @@ function initSalesAndPackageEvents() {
       const productsTotal = resolvedProducts.reduce((acc, it) => acc + it.total_price, 0);
       const totalPrice = Math.round((servicesTotal + productsTotal) * 100) / 100;
       if (totalPrice > 0 && down > totalPrice + 0.001) {
-        throw new Error('Peşinat toplam paket ücretinden fazla olamaz.');
+        throw new Error('Peşinat toplam tutardan fazla olamaz.');
+      }
+
+      // If no services remain OR user left service price at 0 TL and only priced products,
+      // save cleanly as a standalone Product Sale (no phantom 0 TL service package on receipts!).
+      let saveAsProductOnly = resolvedItems.length === 0 && resolvedProducts.length > 0;
+      if (!saveAsProductOnly && resolvedItems.length > 0 && resolvedProducts.length > 0 && servicesTotal <= 0.001) {
+        saveAsProductOnly = window.confirm(
+          'Hizmet ücreti 0 ₺ bırakılmış. Bu satışı hizmet paketi açmadan yalnızca "Ürün Satışı" olarak kaydetmek ister misiniz?\n\n'
+          + '• Tamam = Sadece Ürün Satışı (makbuzda yalnızca ürünler görünür)\n'
+          + '• İptal = Ücretsiz hizmet paketi + ürün birlikte kaydet'
+        );
+      }
+
+      if (saveAsProductOnly) {
+        if (productsTotal <= 0) {
+          throw new Error('Ürün satışı için geçerli bir fiyat girin.');
+        }
+        let splits = [];
+        if (down > 0) {
+          splits = rawSaleSplits.length > 0
+            ? rawSaleSplits
+            : [{ method: $('#sale-splits-list [data-sale-split-field="method"]')?.value || 'cash', amount: down }];
+        }
+        let receipt = { name: '', data: '' };
+        const saleFile = $('#sale-receipt-file')?.files?.[0];
+        if (down > 0 && saleFile) {
+          receipt = await prepareReceiptAttachment(saleFile);
+        }
+        const descItems = resolvedProducts.map((it) => (it.qty > 1 ? `${it.name} × ${it.qty}` : it.name));
+        const description = `Ürün: ${descItems.join(' + ')}`;
+        const effInstCount = down >= productsTotal - 0.001 ? 0 : Math.max(1, instCount || 1);
+        await api('/api/v1/finance/receivables', {
+          method: 'POST',
+          body: JSON.stringify({
+            customer_id: state.selectedCustomerId,
+            description,
+            total_amount: productsTotal,
+            product_items: resolvedProducts.map((it) => ({
+              name: it.name,
+              qty: it.qty,
+              unit_price: it.unit_price,
+            })),
+            down_payment: down,
+            installment_count: effInstCount,
+            first_due_date: firstDue,
+            interval_days: 30,
+            initial_splits: splits,
+            note: description,
+            receipt_name: receipt.name,
+            receipt_data: receipt.data,
+          }),
+        });
+        $('#sale-modal').classList.add('hidden');
+        await loadAllData();
+        if (state.selectedCustomerId) {
+          await renderCustomerDetail(state.selectedCustomerId);
+        }
+        showToast('Ürün satışı kaydedildi.');
+        return;
       }
 
       const assignedStaff = await resolveStaffPickerValue('#sale-staff-select', '#sale-staff-manual');

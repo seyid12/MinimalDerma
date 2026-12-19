@@ -893,7 +893,10 @@ async function renderCustomerDetail(customerId) {
     const prods = rec && Array.isArray(rec.product_items) ? rec.product_items : [];
     if (!prods.length) return '';
     const labels = prods.map((pr) => `${pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name}${Number(pr.total_price || 0) > 0 ? ` (${formatMoney(pr.total_price)})` : ''}`);
-    return `<div class="muted small" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);"><strong>Paket İçi Ürün:</strong> ${escapeHTML(labels.join(' • '))}</div>`;
+    const makbuzBtn = !isSpec && rec && rec.id
+      ? `<button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(rec.id)}">Ürün Makbuzu</button>`
+      : '';
+    return `<div class="muted small" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span><strong>Paket İçi Ürün:</strong> ${escapeHTML(labels.join(' • '))}</span>${makbuzBtn}</div>`;
   };
 
   const pkgBox = $('#detail-packages-list');
@@ -972,7 +975,7 @@ async function renderCustomerDetail(customerId) {
                 <div class="pill-row">
                   <strong>${formatMoney(prodTotal)}</strong>
                   ${isPaid ? '<span class="badge paid">Ödendi</span>' : `<span class="badge pending">Kalan ${formatMoney(rem)}</span>`}
-                  ${latestTx ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(latestTx.id)}">Makbuz</button>` : ''}
+                  <button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(r.id)}" title="Yalnızca ürünlerin yer aldığı ayrı makbuz yazdır">Ürün Makbuzu</button>
                 </div>
               </div>`;
           }
@@ -994,7 +997,9 @@ async function renderCustomerDetail(customerId) {
                 <strong>${formatMoney(r.total_amount || 0)}</strong>
                 ${badge}
                 ${!isPaid ? `<button type="button" class="btn xs primary" data-action="open-pay" data-rec-id="${escapeHTML(r.id)}" data-amount="${rem}" data-rec-rem="${rem}" data-label="${escapeHTML(r.description || 'Ürün Satışı')}">Ödeme Al</button>` : ''}
-                ${latestTx ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(latestTx.id)}">Makbuz</button>` : ''}
+                ${latestTx
+                  ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(latestTx.id)}">Ürün Makbuzu</button>`
+                  : `<button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(r.id)}">Ürün Makbuzu</button>`}
                 <button type="button" class="btn xs danger-outline" data-action="delete-product-sale" data-rec-id="${escapeHTML(r.id)}">Sil</button>
               </div>
             </div>`;

@@ -111,6 +111,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof openSaleModal === 'function') openSaleModal();
   });
 
+  $('#detail-header-product-btn')?.addEventListener('click', () => {
+    if (typeof openProductSaleModal === 'function') openProductSaleModal();
+  });
+
   let custSearchTimer = null;
   $('#cust-search').addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
@@ -753,6 +757,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } else if (action === 'print-makbuz') {
       openPaymentMakbuz(el.dataset.id);
+    } else if (action === 'print-product-makbuz') {
+      if (typeof openProductOnlyMakbuz === 'function') openProductOnlyMakbuz(el.dataset.recId);
     } else if (action === 'print-rec-combined-makbuz') {
       openCombinedCustomerMakbuz(el.dataset.recId);
     } else if (action === 'view-receipt') {

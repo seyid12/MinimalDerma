@@ -1625,6 +1625,33 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
   font-size: 0.72rem;
 }
 
+/* Compact vertical product sale rows (1., 2., 3. alt alta) */
+.prod-compact-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  padding: 8px 10px;
+}
+.prod-compact-grid {
+  display: grid;
+  grid-template-columns: 22px 1fr 68px 110px auto;
+  gap: 8px;
+  align-items: center;
+}
+.prod-compact-idx {
+  font-weight: 700;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .prod-compact-grid {
+    grid-template-columns: 20px 1fr auto;
+  }
+  .prod-compact-grid input[data-prod-field="qty"],
+  .prod-compact-grid input[data-prod-field="price"] {
+    grid-column: span 1;
+  }
+}
+
 /* Customer Identity List & Detail Profile Card */
 .cust-identity {
   display: flex;

@@ -249,11 +249,13 @@ function buildMakbuzServicesLine(customer, rec, packagesOverride = null) {
   const pkgSum = pkgs.length
     ? pkgs.reduce((acc, p) => acc + Number(p.package_price || 0), 0) + prodSum
     : Number((rec && rec.total_amount) || 0);
+  const isProductOnly = pkgs.length === 0 && (bundledProds.length > 0 || Boolean(rec && !rec.package_id && !rec.bundle_id));
   return {
     text: items.length ? items.join(' + ') : ((rec && rec.description) || '—'),
     itemsList,
     count: pkgs.length + bundledProds.length || (rec ? 1 : 0),
     total: Math.round(pkgSum * 100) / 100,
+    isProductOnly,
   };
 }
 
@@ -309,6 +311,11 @@ function buildThermal80MakbuzHTML(ctx) {
     ? `<div class="th-debt-box"><span>KALAN BORÇ</span><strong>${escapeHTML(formatMoney(remNum))}</strong></div>`
     : `<div class="th-debt-box th-debt-paid"><span>DURUM</span><strong>BORÇ KAPANDI ✓</strong></div>`;
 
+  const isProdOnly = Boolean(ctx.isProductOnly || (servicesInfo && servicesInfo.isProductOnly));
+  const docHeading = isProdOnly ? 'ÜRÜN SATIŞ MAKBUZU' : 'TAHSİLAT MAKBUZU';
+  const secHeading = isProdOnly ? 'SATILAN ÜRÜNLER' : 'ALINAN HİZMETLER VE DETAYLARI';
+  const sumLabel = isProdOnly ? 'Ürün Toplamı' : 'Paket / İşlem Toplamı';
+
   return `
     <div class="thermal-preview-stage">
       <div class="thermal-receipt-80">
@@ -320,7 +327,7 @@ function buildThermal80MakbuzHTML(ctx) {
         </div>
 
         <div class="th-hr-double"></div>
-        <div class="th-doc-title">TAHSİLAT MAKBUZU</div>
+        <div class="th-doc-title">${docHeading}</div>
         <div class="th-hr-dash"></div>
 
         <div class="th-kv"><span>Sıra No</span><strong class="th-mono">#${escapeHTML(siraNo)}</strong></div>
@@ -330,9 +337,9 @@ function buildThermal80MakbuzHTML(ctx) {
         ${customer.tc_kimlik_no ? `<div class="th-kv"><span>T.C. No</span><span>${escapeHTML(customer.tc_kimlik_no)}</span></div>` : ''}
 
         <div class="th-hr-dash"></div>
-        <div class="th-sec-title">ALINAN HİZMETLER VE DETAYLARI</div>
+        <div class="th-sec-title">${secHeading}</div>
         ${svcRowsHTML}
-        ${servicesInfo && servicesInfo.total > 0 ? `<div class="th-kv th-pkg-total"><span>Paket / İşlem Toplamı</span><strong>${escapeHTML(formatMoney(servicesInfo.total))}</strong></div>` : ''}
+        ${servicesInfo && servicesInfo.total > 0 ? `<div class="th-kv th-pkg-total"><span>${sumLabel}</span><strong>${escapeHTML(formatMoney(servicesInfo.total))}</strong></div>` : ''}
 
         <div class="th-hr-dash"></div>
         <div class="th-sec-title">ÖDEME DÖKÜMÜ</div>
@@ -447,9 +454,9 @@ function renderMakbuz3Up(ctx) {
       </div>
 
       <div class="makbuz-services-box">
-        <strong>ALINAN HİZMETLER VE DETAYLARI${servicesInfo.count > 1 ? ` (${servicesInfo.count} Hizmet)` : ''}:</strong>
+        <strong>${(ctx.isProductOnly || servicesInfo.isProductOnly) ? 'SATILAN ÜRÜNLER' : `ALINAN HİZMETLER VE DETAYLARI${servicesInfo.count > 1 ? ` (${servicesInfo.count} Hizmet)` : ''}`}:</strong>
         <span>${escapeHTML(servicesInfo.text)}</span>
-        ${servicesInfo.total > 0 ? `<span class="makbuz-svc-total">• Paket Toplamı: ${escapeHTML(formatMoney(servicesInfo.total))}</span>` : ''}
+        ${servicesInfo.total > 0 ? `<span class="makbuz-svc-total">• ${(ctx.isProductOnly || servicesInfo.isProductOnly) ? 'Ürün Toplamı' : 'Paket Toplamı'}: ${escapeHTML(formatMoney(servicesInfo.total))}</span>` : ''}
       </div>
 
       <div class="makbuz-cols-grid">
@@ -575,11 +582,102 @@ async function openPaymentMakbuz(txId) {
     remainingDebt: recRemaining,
     noteLine: noteParts.join(' • '),
     servicesInfo,
+    isProductOnly: Boolean(servicesInfo && servicesInfo.isProductOnly),
     cashTotal,
     bankRows,
     paymentLines,
     grandTotal: Number(tx.total_amount || 0),
-    modalTitle: 'Tahsilat Makbuzu',
+    modalTitle: (servicesInfo && servicesInfo.isProductOnly) ? 'Ürün Satış Makbuzu' : 'Tahsilat Makbuzu',
+  });
+}
+
+// Prints a dedicated Product-Only receipt (80 mm thermal or A4 3-up) for either a standalone
+// product sale or the product items bundled inside a service package — never showing service names.
+function openProductOnlyMakbuz(recId) {
+  const c = state.selectedCustomer || state.customers.find((x) => x.id === state.selectedCustomerId);
+  const rec = state.receivables.find((r) => r.id === recId);
+  if (!c || !rec) return;
+
+  const prods = Array.isArray(rec.product_items) ? rec.product_items : [];
+  const itemsList = [];
+  const textParts = [];
+  let prodTotal = 0;
+  for (const pr of prods) {
+    const qty = Math.max(1, Number(pr.qty || 1));
+    const unit = Number(pr.unit_price || 0);
+    const lineTotal = Number(pr.total_price || Math.round(qty * unit * 100) / 100);
+    prodTotal += lineTotal;
+    const title = qty > 1 ? `${pr.name} × ${qty}` : pr.name;
+    itemsList.push({
+      title,
+      detail: qty > 1 && unit > 0 ? `${qty} adet × ${formatMoney(unit)}` : '',
+      price: lineTotal,
+    });
+    textParts.push(`${title}${lineTotal > 0 ? ` (${formatMoney(lineTotal)})` : ''}`);
+  }
+  if (!itemsList.length) {
+    const cleanDesc = String(rec.description || 'Ürün Satışı').replace(/^Ürün:\s*/i, '');
+    prodTotal = Number(rec.total_amount || 0);
+    itemsList.push({ title: cleanDesc, detail: '', price: prodTotal });
+    textParts.push(cleanDesc);
+  }
+  prodTotal = Math.round(prodTotal * 100) / 100;
+
+  const linkedTxs = (state.customerTransactions || []).filter((t) => t.receivable_id === rec.id && t.tx_type !== 'refund');
+  const latestTx = linkedTxs[0] || null;
+  const dObj = new Date((latestTx && latestTx.created_at) || rec.created_at || Date.now());
+  const dateStr = `${String(dObj.getDate()).padStart(2, '0')} / ${String(dObj.getMonth() + 1).padStart(2, '0')} / ${dObj.getFullYear()}`;
+  const dateTimeStr = `${String(dObj.getDate()).padStart(2, '0')}.${String(dObj.getMonth() + 1).padStart(2, '0')}.${dObj.getFullYear()} ${String(dObj.getHours()).padStart(2, '0')}:${String(dObj.getMinutes()).padStart(2, '0')}`;
+
+  const isStandalone = !rec.package_id && !rec.bundle_id;
+  const recNetPaid = Math.max(0, Math.round((Number(rec.paid_amount || 0) - Number(rec.refunded_amount || 0)) * 100) / 100);
+  const recRemaining = Math.max(0, Math.round((Number(rec.total_amount || 0) - recNetPaid) * 100) / 100);
+  const grandTotal = isStandalone ? (latestTx ? Number(latestTx.total_amount || prodTotal) : prodTotal) : prodTotal;
+
+  let cashTotal = 0;
+  const bankRows = [];
+  const paymentLines = [];
+  if (isStandalone && latestTx && Array.isArray(latestTx.splits) && latestTx.splits.length) {
+    for (const sp of latestTx.splits) {
+      const amt = Number(sp.amount || 0);
+      paymentLines.push({ methodLabel: METHOD_LABELS[sp.method] || sp.method || 'Ödeme', amount: amt, reference: sp.reference || '' });
+      if (sp.method === 'cash') cashTotal += amt;
+      else bankRows.push({ banka: METHOD_LABELS[sp.method] || sp.method || '', sube: '', hesapNo: sp.reference || '', cekNo: '', vade: dateStr.replace(/\s+/g, ''), tutar: formatMoney(amt) });
+    }
+  } else {
+    const firstMethod = latestTx && Array.isArray(latestTx.splits) && latestTx.splits[0]
+      ? latestTx.splits[0].method
+      : 'cash';
+    paymentLines.push({ methodLabel: METHOD_LABELS[firstMethod] || 'Ürün Tutarı', amount: grandTotal, reference: '' });
+    if (firstMethod === 'cash') cashTotal = grandTotal;
+    else bankRows.push({ banka: METHOD_LABELS[firstMethod] || '', sube: '', hesapNo: '', cekNo: '', vade: dateStr.replace(/\s+/g, ''), tutar: formatMoney(grandTotal) });
+  }
+
+  const remForReceipt = isStandalone ? recRemaining : (recRemaining <= 0.005 ? 0 : recRemaining);
+  const noteText = isStandalone ? 'Ürün Satışı' : 'Ürün Satış Makbuzu';
+  const noteParts = [noteText, remForReceipt > 0.005 ? `Kalan Borç: ${formatMoney(remForReceipt)}` : 'Ödendi'];
+
+  renderMakbuz3Up({
+    customer: c,
+    siraNo: formatMakbuzSiraNo((latestTx && latestTx.id) || rec.id),
+    dateStr,
+    dateTimeStr,
+    noteText,
+    remainingDebt: remForReceipt,
+    noteLine: noteParts.join(' • '),
+    servicesInfo: {
+      text: textParts.join(' + '),
+      itemsList,
+      count: itemsList.length,
+      total: prodTotal,
+      isProductOnly: true,
+    },
+    isProductOnly: true,
+    cashTotal: Math.round(cashTotal * 100) / 100,
+    bankRows,
+    paymentLines,
+    grandTotal,
+    modalTitle: 'Ürün Satış Makbuzu',
   });
 }
 

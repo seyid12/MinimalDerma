@@ -41,6 +41,7 @@ function applyRoleBasedUI() {
 
   // Customer detail: hide finance cards, tabs, destructive menu & write buttons for specialist
   $('#detail-header-sale-btn')?.classList.toggle('hidden', isSpecialist);
+  $('#detail-header-product-btn')?.classList.toggle('hidden', isSpecialist);
   $('#detail-more-menu')?.classList.toggle('hidden', isSpecialist);
   $('#detail-edit-btn')?.classList.toggle('hidden', isSpecialist);
   $('#detail-print-btn')?.classList.toggle('hidden', isSpecialist);
