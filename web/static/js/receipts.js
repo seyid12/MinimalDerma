@@ -443,6 +443,18 @@ function renderMakbuz3Up(ctx) {
     ? 'ÜRÜN TESLİM / BORÇ FİŞİ'
     : ((ctx.isProductOnly || (servicesInfo && servicesInfo.isProductOnly)) ? 'ÜRÜN SATIŞ MAKBUZU' : 'TAHSİLAT MAKBUZU');
   const a4RemDebt = Number(ctx.remainingDebt || 0);
+  const a4MethodLabels = Array.from(
+    new Set(
+      (Array.isArray(ctx.paymentLines) ? ctx.paymentLines : [])
+        .filter((pl) => Number(pl.amount || 0) > 0.005 && pl.methodLabel)
+        .map((pl) => pl.methodLabel),
+    ),
+  );
+  const a4MethodPhrase = a4MethodLabels.length ? a4MethodLabels.join(' / ') : 'Nakit';
+  const a4PrimaryTotLabel = cashTotal > 0
+    ? 'NAKİT'
+    : (a4MethodLabels.length === 1 ? a4MethodLabels[0].toLocaleUpperCase('tr-TR') : 'KART / BANKA');
+  const a4PrimaryTotVal = cashTotal > 0 ? formatMoney(cashTotal) : (grandTotal > 0 ? formatMoney(grandTotal) : '');
   const a4BottomHTML = isUnpaidSlip
     ? `
       <div class="makbuz-bottom-row">
@@ -470,12 +482,12 @@ function renderMakbuz3Up(ctx) {
             <strong>${escapeHTML(wordsText)}</strong>
           </div>
           <div class="makbuz-dot-line" style="justify-content:flex-end;">
-            <span>TL. Çek / Nakit olarak tahsil edilmiştir.</span>
+            <span>TL. ${escapeHTML(a4MethodPhrase)} olarak tahsil edilmiştir.</span>
           </div>
         </div>
         <div class="makbuz-totals-grid">
-          <div class="makbuz-tot-label">NAKİT</div>
-          <div class="makbuz-tot-val">${cashTotal > 0 ? escapeHTML(formatMoney(cashTotal)) : ''}</div>
+          <div class="makbuz-tot-label">${escapeHTML(a4PrimaryTotLabel)}</div>
+          <div class="makbuz-tot-val">${escapeHTML(a4PrimaryTotVal)}</div>
           <div class="makbuz-tot-label">TOPLAM</div>
           <div class="makbuz-tot-val">${escapeHTML(formatMoney(grandTotal))}</div>
         </div>
@@ -697,12 +709,35 @@ function openProductOnlyMakbuz(recId) {
         else bankRows.push({ banka: METHOD_LABELS[sp.method] || sp.method || '', sube: '', hesapNo: sp.reference || '', cekNo: '', vade: dateStr.replace(/\s+/g, ''), tutar: formatMoney(amt) });
       }
     } else {
-      const firstMethod = latestTx && Array.isArray(latestTx.splits) && latestTx.splits[0]
-        ? latestTx.splits[0].method
-        : 'cash';
-      paymentLines.push({ methodLabel: METHOD_LABELS[firstMethod] || 'Tahsilat', amount: grandTotal, reference: '' });
-      if (firstMethod === 'cash') cashTotal = grandTotal;
-      else bankRows.push({ banka: METHOD_LABELS[firstMethod] || '', sube: '', hesapNo: '', cekNo: '', vade: dateStr.replace(/\s+/g, ''), tutar: formatMoney(grandTotal) });
+      // Aggregate all actual payment methods across linked transactions (preserves credit_card, bank_transfer, and split payments)
+      const byMethod = new Map();
+      let rawSum = 0;
+      for (const tx of linkedTxs) {
+        for (const sp of Array.isArray(tx.splits) ? tx.splits : []) {
+          const amt = Number(sp.amount || 0);
+          if (amt <= 0) continue;
+          const m = sp.method || 'cash';
+          byMethod.set(m, Math.round(((byMethod.get(m) || 0) + amt) * 100) / 100);
+          rawSum = Math.round((rawSum + amt) * 100) / 100;
+        }
+      }
+      const entries = Array.from(byMethod.entries());
+      if (entries.length && rawSum > 0) {
+        let allocated = 0;
+        entries.forEach(([method, rawAmt], idx) => {
+          const portion = idx === entries.length - 1
+            ? Math.round((grandTotal - allocated) * 100) / 100
+            : Math.round((grandTotal * (rawAmt / rawSum)) * 100) / 100;
+          allocated = Math.round((allocated + portion) * 100) / 100;
+          if (portion <= 0.005) return;
+          const label = METHOD_LABELS[method] || method || 'Tahsilat';
+          paymentLines.push({ methodLabel: label, amount: portion, reference: '' });
+          if (method === 'cash') cashTotal += portion;
+          else bankRows.push({ banka: label, sube: '', hesapNo: '', cekNo: '', vade: dateStr.replace(/\s+/g, ''), tutar: formatMoney(portion) });
+        });
+      } else {
+        paymentLines.push({ methodLabel: 'Tahsilat', amount: grandTotal, reference: '' });
+      }
     }
   }
 

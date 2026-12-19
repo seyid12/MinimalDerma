@@ -547,16 +547,22 @@ function syncSaleSplitsFromDownInput() {
     updateSalePreview();
     return;
   }
+  const rows = Array.from(list.querySelectorAll('[data-sale-split-row]'));
+  const keepMethod = rows[0]?.querySelector('[data-sale-split-field="method"]')?.value || 'cash';
   if (down <= 0) {
-    list.innerHTML = buildSaleSplitRowHTML('cash', '');
+    if (rows.length === 1) {
+      const inp = rows[0].querySelector('[data-sale-split-field="amount"]');
+      if (inp) inp.value = '';
+    } else {
+      list.innerHTML = buildSaleSplitRowHTML(keepMethod, '');
+    }
     if (wrap) wrap.classList.add('hidden');
     syncSaleSplitRowsUI();
     return;
   }
   if (wrap) wrap.classList.remove('hidden');
-  let rows = Array.from(list.querySelectorAll('[data-sale-split-row]'));
   if (!rows.length) {
-    list.innerHTML = buildSaleSplitRowHTML('cash', down);
+    list.innerHTML = buildSaleSplitRowHTML(keepMethod, down);
     syncSaleSplitRowsUI();
     return;
   }

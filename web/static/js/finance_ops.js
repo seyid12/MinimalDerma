@@ -791,13 +791,19 @@ function syncProdSplitsToAmount(targetAmt) {
   if (!list) return;
   const target = Math.max(0, Math.round(Number(targetAmt || 0) * 100) / 100);
   const rows = Array.from(list.querySelectorAll('[data-prod-split-row]'));
+  const keepMethod = rows[0]?.querySelector('[data-prod-split-field="method"]')?.value || 'cash';
   if (target <= 0) {
-    list.innerHTML = buildProdSplitRowHTML('cash', '');
+    if (rows.length === 1) {
+      const inp = rows[0].querySelector('[data-prod-split-field="amount"]');
+      if (inp) inp.value = '';
+    } else {
+      list.innerHTML = buildProdSplitRowHTML(keepMethod, '');
+    }
     syncProdSplitRowsUI();
     return;
   }
   if (!rows.length) {
-    list.innerHTML = buildProdSplitRowHTML('cash', target);
+    list.innerHTML = buildProdSplitRowHTML(keepMethod, target);
     syncProdSplitRowsUI();
     return;
   }
