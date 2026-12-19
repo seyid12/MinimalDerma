@@ -893,8 +893,10 @@ async function renderCustomerDetail(customerId) {
     const prods = rec && Array.isArray(rec.product_items) ? rec.product_items : [];
     if (!prods.length) return '';
     const labels = prods.map((pr) => `${pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name}${Number(pr.total_price || 0) > 0 ? ` (${formatMoney(pr.total_price)})` : ''}`);
+    const recPaid = Math.max(0, Number(rec.paid_amount || 0) - Number(rec.refunded_amount || 0));
+    const btnLabel = recPaid > 0.005 ? 'Ürün Makbuzu' : 'Ürün Fişi';
     const makbuzBtn = !isSpec && rec && rec.id
-      ? `<button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(rec.id)}">Ürün Makbuzu</button>`
+      ? `<button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(rec.id)}">${btnLabel}</button>`
       : '';
     return `<div class="muted small" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span><strong>Paket İçi Ürün:</strong> ${escapeHTML(labels.join(' • '))}</span>${makbuzBtn}</div>`;
   };
@@ -975,7 +977,7 @@ async function renderCustomerDetail(customerId) {
                 <div class="pill-row">
                   <strong>${formatMoney(prodTotal)}</strong>
                   ${isPaid ? '<span class="badge paid">Ödendi</span>' : `<span class="badge pending">Kalan ${formatMoney(rem)}</span>`}
-                  <button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(r.id)}" title="Yalnızca ürünlerin yer aldığı ayrı makbuz yazdır">Ürün Makbuzu</button>
+                  <button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(r.id)}" title="${paid > 0.005 ? 'Yalnızca ürünlerin yer aldığı ayrı makbuz yazdır' : 'Ödenmemiş ürün için teslim ve borç bilgi fişi yazdır'}">${paid > 0.005 ? 'Ürün Makbuzu' : 'Ürün Fişi'}</button>
                 </div>
               </div>`;
           }
@@ -997,9 +999,9 @@ async function renderCustomerDetail(customerId) {
                 <strong>${formatMoney(r.total_amount || 0)}</strong>
                 ${badge}
                 ${!isPaid ? `<button type="button" class="btn xs primary" data-action="open-pay" data-rec-id="${escapeHTML(r.id)}" data-amount="${rem}" data-rec-rem="${rem}" data-label="${escapeHTML(r.description || 'Ürün Satışı')}">Ödeme Al</button>` : ''}
-                ${latestTx
+                ${paid > 0.005 && latestTx
                   ? `<button type="button" class="btn xs ghost" data-action="print-makbuz" data-id="${escapeHTML(latestTx.id)}">Ürün Makbuzu</button>`
-                  : `<button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(r.id)}">Ürün Makbuzu</button>`}
+                  : `<button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(r.id)}" title="Ödenmemiş ürün için teslim ve borç bilgi fişi yazdır">Ürün Fişi</button>`}
                 <button type="button" class="btn xs danger-outline" data-action="delete-product-sale" data-rec-id="${escapeHTML(r.id)}">Sil</button>
               </div>
             </div>`;

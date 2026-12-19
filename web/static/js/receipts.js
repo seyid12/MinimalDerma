@@ -312,9 +312,35 @@ function buildThermal80MakbuzHTML(ctx) {
     : `<div class="th-debt-box th-debt-paid"><span>DURUM</span><strong>BORÇ KAPANDI ✓</strong></div>`;
 
   const isProdOnly = Boolean(ctx.isProductOnly || (servicesInfo && servicesInfo.isProductOnly));
-  const docHeading = isProdOnly ? 'ÜRÜN SATIŞ MAKBUZU' : 'TAHSİLAT MAKBUZU';
+  const isUnpaidSlip = Boolean(ctx.isUnpaidSlip);
+  const docHeading = isUnpaidSlip
+    ? 'ÜRÜN TESLİM / BORÇ FİŞİ'
+    : (isProdOnly ? 'ÜRÜN SATIŞ MAKBUZU' : 'TAHSİLAT MAKBUZU');
   const secHeading = isProdOnly ? 'SATILAN ÜRÜNLER' : 'ALINAN HİZMETLER VE DETAYLARI';
   const sumLabel = isProdOnly ? 'Ürün Toplamı' : 'Paket / İşlem Toplamı';
+  const paymentSectionHTML = isUnpaidSlip
+    ? `
+        <div class="th-sec-title">ÖDEME DURUMU</div>
+        <div class="th-kv">
+          <span>Tahsilat</span>
+          <strong>Ödeme Alınmadı</strong>
+        </div>
+        <div class="th-grand-total">
+          <span>ÖDENEN</span>
+          <strong>${escapeHTML(formatMoney(0))}</strong>
+        </div>
+        <div class="th-words">Henüz ödeme tahsil edilmemiştir.</div>`
+    : `
+        <div class="th-sec-title">ÖDEME DÖKÜMÜ</div>
+        ${payRowsHTML}
+        <div class="th-grand-total">
+          <span>TOPLAM TAHSİLAT</span>
+          <strong>${escapeHTML(formatMoney(grandTotal))}</strong>
+        </div>
+        <div class="th-words">${escapeHTML(wordsText)} TL tahsil edilmiştir.</div>`;
+  const footNote = isUnpaidSlip
+    ? 'Mali değeri yoktur • Bilgi amaçlı ürün teslim ve borç fişidir'
+    : 'Mali değeri yoktur • Bilgi amaçlı tahsilat makbuzudur';
 
   return `
     <div class="thermal-preview-stage">
@@ -342,14 +368,7 @@ function buildThermal80MakbuzHTML(ctx) {
         ${servicesInfo && servicesInfo.total > 0 ? `<div class="th-kv th-pkg-total"><span>${sumLabel}</span><strong>${escapeHTML(formatMoney(servicesInfo.total))}</strong></div>` : ''}
 
         <div class="th-hr-dash"></div>
-        <div class="th-sec-title">ÖDEME DÖKÜMÜ</div>
-        ${payRowsHTML}
-
-        <div class="th-grand-total">
-          <span>TOPLAM TAHSİLAT</span>
-          <strong>${escapeHTML(formatMoney(grandTotal))}</strong>
-        </div>
-        <div class="th-words">${escapeHTML(wordsText)} TL tahsil edilmiştir.</div>
+        ${paymentSectionHTML}
 
         ${noteText ? `<div class="th-note"><strong>Açıklama:</strong> ${escapeHTML(noteText)}</div>` : ''}
         ${debtBoxHTML}
@@ -367,7 +386,7 @@ function buildThermal80MakbuzHTML(ctx) {
         </div>
         <div class="th-foot">
           <div>Teşekkür ederiz</div>
-          <div>Mali değeri yoktur • Bilgi amaçlı tahsilat makbuzudur</div>
+          <div>${footNote}</div>
         </div>
       </div>
     </div>`;
@@ -419,6 +438,49 @@ function renderMakbuz3Up(ctx) {
       </tbody>
     </table>`;
 
+  const isUnpaidSlip = Boolean(ctx.isUnpaidSlip);
+  const a4DocTitle = isUnpaidSlip
+    ? 'ÜRÜN TESLİM / BORÇ FİŞİ'
+    : ((ctx.isProductOnly || (servicesInfo && servicesInfo.isProductOnly)) ? 'ÜRÜN SATIŞ MAKBUZU' : 'TAHSİLAT MAKBUZU');
+  const a4RemDebt = Number(ctx.remainingDebt || 0);
+  const a4BottomHTML = isUnpaidSlip
+    ? `
+      <div class="makbuz-bottom-row">
+        <div class="makbuz-words-box">
+          <div class="makbuz-dot-line">
+            <span>Ödeme Durumu:</span>
+            <strong>Henüz ödeme tahsil edilmemiştir.</strong>
+          </div>
+          <div class="makbuz-dot-line" style="justify-content:flex-end;">
+            <span>Kalan Borç: <strong>${escapeHTML(formatMoney(a4RemDebt))}</strong></span>
+          </div>
+        </div>
+        <div class="makbuz-totals-grid">
+          <div class="makbuz-tot-label">ÖDENEN</div>
+          <div class="makbuz-tot-val">${escapeHTML(formatMoney(0))}</div>
+          <div class="makbuz-tot-label">KALAN BORÇ</div>
+          <div class="makbuz-tot-val">${escapeHTML(formatMoney(a4RemDebt))}</div>
+        </div>
+      </div>`
+    : `
+      <div class="makbuz-bottom-row">
+        <div class="makbuz-words-box">
+          <div class="makbuz-dot-line">
+            <span>Yukarıda yazılı</span>
+            <strong>${escapeHTML(wordsText)}</strong>
+          </div>
+          <div class="makbuz-dot-line" style="justify-content:flex-end;">
+            <span>TL. Çek / Nakit olarak tahsil edilmiştir.</span>
+          </div>
+        </div>
+        <div class="makbuz-totals-grid">
+          <div class="makbuz-tot-label">NAKİT</div>
+          <div class="makbuz-tot-val">${cashTotal > 0 ? escapeHTML(formatMoney(cashTotal)) : ''}</div>
+          <div class="makbuz-tot-label">TOPLAM</div>
+          <div class="makbuz-tot-val">${escapeHTML(formatMoney(grandTotal))}</div>
+        </div>
+      </div>`;
+
   const singleMakbuzHTML = `
     <div class="makbuz-card">
       <div class="makbuz-top">
@@ -427,7 +489,7 @@ function renderMakbuz3Up(ctx) {
           <div class="makbuz-brand-sub">${escapeHTML(salonTagline)}</div>
         </div>
         <div class="makbuz-right-head">
-          <div class="makbuz-title">TAHSİLAT MAKBUZU</div>
+          <div class="makbuz-title">${a4DocTitle}</div>
           ${salonAddr ? `<div>${escapeHTML(salonAddr)}</div>` : ''}
           ${salonPhone ? `<div>Tel: ${escapeHTML(salonPhone)}</div>` : ''}
           <div class="makbuz-tax-line">VERGİ DAİRESİ:</div>
@@ -468,23 +530,7 @@ function renderMakbuz3Up(ctx) {
         ${buildCol('TUTAR', 'tutar', true)}
       </div>
 
-      <div class="makbuz-bottom-row">
-        <div class="makbuz-words-box">
-          <div class="makbuz-dot-line">
-            <span>Yukarıda yazılı</span>
-            <strong>${escapeHTML(wordsText)}</strong>
-          </div>
-          <div class="makbuz-dot-line" style="justify-content:flex-end;">
-            <span>TL. Çek / Nakit olarak tahsil edilmiştir.</span>
-          </div>
-        </div>
-        <div class="makbuz-totals-grid">
-          <div class="makbuz-tot-label">NAKİT</div>
-          <div class="makbuz-tot-val">${cashTotal > 0 ? escapeHTML(formatMoney(cashTotal)) : ''}</div>
-          <div class="makbuz-tot-label">TOPLAM</div>
-          <div class="makbuz-tot-val">${escapeHTML(formatMoney(grandTotal))}</div>
-        </div>
-      </div>
+      ${a4BottomHTML}
     </div>`;
 
   const baseTitle = String(modalTitle || 'Tahsilat Makbuzu').replace(/\s*\(A4[^)]*\)/i, '');
@@ -632,34 +678,45 @@ function openProductOnlyMakbuz(recId) {
   const isStandalone = !rec.package_id && !rec.bundle_id;
   const recNetPaid = Math.max(0, Math.round((Number(rec.paid_amount || 0) - Number(rec.refunded_amount || 0)) * 100) / 100);
   const recRemaining = Math.max(0, Math.round((Number(rec.total_amount || 0) - recNetPaid) * 100) / 100);
-  const grandTotal = isStandalone ? (latestTx ? Number(latestTx.total_amount || prodTotal) : prodTotal) : prodTotal;
+  const isUnpaidSlip = recNetPaid <= 0.005;
+  const grandTotal = isUnpaidSlip
+    ? 0
+    : (isStandalone
+      ? (latestTx ? Math.min(recNetPaid, Number(latestTx.total_amount || recNetPaid)) : recNetPaid)
+      : Math.min(prodTotal, recNetPaid));
 
   let cashTotal = 0;
   const bankRows = [];
   const paymentLines = [];
-  if (isStandalone && latestTx && Array.isArray(latestTx.splits) && latestTx.splits.length) {
-    for (const sp of latestTx.splits) {
-      const amt = Number(sp.amount || 0);
-      paymentLines.push({ methodLabel: METHOD_LABELS[sp.method] || sp.method || 'Ödeme', amount: amt, reference: sp.reference || '' });
-      if (sp.method === 'cash') cashTotal += amt;
-      else bankRows.push({ banka: METHOD_LABELS[sp.method] || sp.method || '', sube: '', hesapNo: sp.reference || '', cekNo: '', vade: dateStr.replace(/\s+/g, ''), tutar: formatMoney(amt) });
+  if (!isUnpaidSlip) {
+    if (isStandalone && latestTx && Array.isArray(latestTx.splits) && latestTx.splits.length) {
+      for (const sp of latestTx.splits) {
+        const amt = Number(sp.amount || 0);
+        paymentLines.push({ methodLabel: METHOD_LABELS[sp.method] || sp.method || 'Ödeme', amount: amt, reference: sp.reference || '' });
+        if (sp.method === 'cash') cashTotal += amt;
+        else bankRows.push({ banka: METHOD_LABELS[sp.method] || sp.method || '', sube: '', hesapNo: sp.reference || '', cekNo: '', vade: dateStr.replace(/\s+/g, ''), tutar: formatMoney(amt) });
+      }
+    } else {
+      const firstMethod = latestTx && Array.isArray(latestTx.splits) && latestTx.splits[0]
+        ? latestTx.splits[0].method
+        : 'cash';
+      paymentLines.push({ methodLabel: METHOD_LABELS[firstMethod] || 'Tahsilat', amount: grandTotal, reference: '' });
+      if (firstMethod === 'cash') cashTotal = grandTotal;
+      else bankRows.push({ banka: METHOD_LABELS[firstMethod] || '', sube: '', hesapNo: '', cekNo: '', vade: dateStr.replace(/\s+/g, ''), tutar: formatMoney(grandTotal) });
     }
-  } else {
-    const firstMethod = latestTx && Array.isArray(latestTx.splits) && latestTx.splits[0]
-      ? latestTx.splits[0].method
-      : 'cash';
-    paymentLines.push({ methodLabel: METHOD_LABELS[firstMethod] || 'Ürün Tutarı', amount: grandTotal, reference: '' });
-    if (firstMethod === 'cash') cashTotal = grandTotal;
-    else bankRows.push({ banka: METHOD_LABELS[firstMethod] || '', sube: '', hesapNo: '', cekNo: '', vade: dateStr.replace(/\s+/g, ''), tutar: formatMoney(grandTotal) });
   }
 
-  const remForReceipt = isStandalone ? recRemaining : (recRemaining <= 0.005 ? 0 : recRemaining);
-  const noteText = isStandalone ? 'Ürün Satışı' : 'Ürün Satış Makbuzu';
-  const noteParts = [noteText, remForReceipt > 0.005 ? `Kalan Borç: ${formatMoney(remForReceipt)}` : 'Ödendi'];
+  const remForReceipt = recRemaining <= 0.005 ? 0 : recRemaining;
+  const noteText = isUnpaidSlip
+    ? (isStandalone ? 'Ürün teslim edildi — ödeme henüz tahsil edilmedi' : 'Paket içi ürün teslimi — ödeme henüz tahsil edilmedi')
+    : (isStandalone ? 'Ürün Satışı' : 'Ürün Satış Makbuzu');
+  const noteParts = isUnpaidSlip
+    ? ['Ürün Teslim / Borç Fişi', 'Ödenen: 0,00 ₺', `Kalan Borç: ${formatMoney(remForReceipt)}`]
+    : [noteText, remForReceipt > 0.005 ? `Kalan Borç: ${formatMoney(remForReceipt)}` : 'Ödendi'];
 
   renderMakbuz3Up({
     customer: c,
-    siraNo: formatMakbuzSiraNo((latestTx && latestTx.id) || rec.id),
+    siraNo: formatMakbuzSiraNo((!isUnpaidSlip && latestTx && latestTx.id) || rec.id),
     dateStr,
     dateTimeStr,
     noteText,
@@ -673,11 +730,12 @@ function openProductOnlyMakbuz(recId) {
       isProductOnly: true,
     },
     isProductOnly: true,
+    isUnpaidSlip,
     cashTotal: Math.round(cashTotal * 100) / 100,
     bankRows,
     paymentLines,
-    grandTotal,
-    modalTitle: 'Ürün Satış Makbuzu',
+    grandTotal: Math.round(grandTotal * 100) / 100,
+    modalTitle: isUnpaidSlip ? 'Ürün Teslim / Borç Fişi' : 'Ürün Satış Makbuzu',
   });
 }
 
