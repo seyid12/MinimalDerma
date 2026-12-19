@@ -260,7 +260,6 @@ function renderRetentionView() {
         <div class="inst-row">
           <div>
             <strong>${escapeHTML(p.name)}</strong>
-            ${Number(p.default_price || 0) > 0 ? `<span class="muted small" style="margin-left:6px;">${escapeHTML(formatMoney(p.default_price))}</span>` : ''}
           </div>
           <div class="pill-row">
             ${badge}

@@ -334,7 +334,7 @@ document.addEventListener('DOMContentLoaded', () => {
         method: 'POST',
         body: JSON.stringify({
           name: String(fd.get('name') || '').trim(),
-          default_price: Number(fd.get('default_price') || 0),
+          default_price: 0,
           stock_qty: qtyVal,
           low_stock_threshold: thresholdVal,
           track_stock: trackStock,

@@ -74,7 +74,7 @@ function initSalesAndPackageEvents() {
           try {
             const savedProd = await api('/api/v1/products', {
               method: 'POST',
-              body: JSON.stringify({ name: prodName, default_price: unitPrice }),
+              body: JSON.stringify({ name: prodName, default_price: 0 }),
             });
             if (savedProd && savedProd.id && !state.products.some((p) => p.id === savedProd.id)) {
               state.products.push(savedProd);
@@ -344,7 +344,7 @@ function initSalesAndPackageEvents() {
           try {
             const savedProd = await api('/api/v1/products', {
               method: 'POST',
-              body: JSON.stringify({ name: prodName, default_price: unitPrice }),
+              body: JSON.stringify({ name: prodName, default_price: 0 }),
             });
             if (savedProd && savedProd.id && !state.products.some((p) => p.id === savedProd.id)) {
               state.products.push(savedProd);
@@ -599,7 +599,7 @@ function initSalesAndPackageEvents() {
         try {
           const savedProd = await api('/api/v1/products', {
             method: 'POST',
-            body: JSON.stringify({ name: prodName, default_price: unitPrice }),
+            body: JSON.stringify({ name: prodName, default_price: 0 }),
           });
           if (savedProd && savedProd.id && !state.products.some((p) => p.id === savedProd.id)) {
             state.products.push(savedProd);

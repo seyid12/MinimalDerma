@@ -1694,10 +1694,12 @@ function renderServicesTab() {
           }
           return `
             <div class="inst-row">
-              <div>
-                <strong>${escapeHTML(p.name)}</strong>
-                ${Number(p.default_price || 0) > 0 ? `<span class="muted small" style="margin-left:6px;">${escapeHTML(formatMoney(p.default_price))}</span>` : ''}
-                <span style="margin-left:6px;">${stockBadge}</span>
+              <div class="row-check-wrap">
+                <input type="checkbox" class="bulk-cb" data-bulk-item="products" value="${escapeHTML(p.id)}" />
+                <div>
+                  <strong>${escapeHTML(p.name)}</strong>
+                  <span style="margin-left:6px;">${stockBadge}</span>
+                </div>
               </div>
               <div class="pill-row">
                 <button type="button" class="btn xs ghost" data-action="adjust-product-stock" data-id="${escapeHTML(p.id)}" data-delta="-1" title="Stoğu 1 azalt">−1</button>
@@ -1708,6 +1710,7 @@ function renderServicesTab() {
             </div>`;
         }).join('')
       : '<div class="muted small">Henüz kayıtlı ürün yok. İsterseniz buradan ekleyebilir veya müşteri ekranından "+ Ürün Sat" ile doğrudan yazabilirsiniz.</div>';
+    syncBulkGroupUI('products');
   }
 
   // Update subtle low-stock alert pill on Customers tab bar
@@ -1766,6 +1769,7 @@ async function runBulkDelete(group) {
     'detail-forms': 'form / sözleşmeyi',
     'detail-sessions': 'seans kaydını (kalan seans hakkı geri eklenerek)',
     services: 'hizmeti',
+    products: 'ürünü',
   };
   const msg = `Seçili ${selected.length} ${labels[group] || 'kaydı'} kalıcı olarak silmek istediğinize emin misiniz?`;
   if (!window.confirm(msg)) return;
@@ -1793,6 +1797,8 @@ async function runBulkDelete(group) {
         await api(`/api/v1/customers/${state.selectedCustomerId}/sessions/${raw}`, { method: 'DELETE' });
       } else if (group === 'services') {
         await api(`/api/v1/services/${raw}`, { method: 'DELETE' });
+      } else if (group === 'products') {
+        await api(`/api/v1/products/${raw}`, { method: 'DELETE' });
       }
       okCount++;
     } catch (_) {

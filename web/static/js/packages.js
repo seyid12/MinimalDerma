@@ -1383,7 +1383,7 @@ function buildProductSaleRowHTML(idx) {
   const options = state.products.length
     ? state.products.map((p) => {
         const stockLabel = p.track_stock ? ` • Stok: ${Number(p.stock_qty || 0)}` : '';
-        return `<option value="${escapeHTML(p.id)}" data-price="${Number(p.default_price || 0)}">${escapeHTML(p.name)}${Number(p.default_price || 0) > 0 ? ` (${escapeHTML(formatMoney(p.default_price))})` : ''}${stockLabel}</option>`;
+        return `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}${stockLabel}</option>`;
       }).join('')
     : '';
   const defaultIsManual = state.products.length === 0;
@@ -1409,16 +1409,9 @@ function syncProductSaleRowUI(rowEl) {
   const sel = rowEl.querySelector('[data-prod-field="select"]');
   const manualWrap = rowEl.querySelector('[data-prod-manual-wrap]');
   const manualInput = rowEl.querySelector('[data-prod-field="manual"]');
-  const priceInput = rowEl.querySelector('[data-prod-field="price"]');
   const isManual = !sel || sel.value === MANUAL_OPTION;
   if (manualWrap) manualWrap.classList.toggle('hidden', !isManual);
   if (manualInput) manualInput.required = isManual;
-  if (!isManual && sel) {
-    const prod = state.products.find((p) => p.id === sel.value);
-    if (prod && Number(prod.default_price || 0) > 0) {
-      priceInput.value = Number(prod.default_price).toFixed(2);
-    }
-  }
 }
 
 function refreshProductSaleChrome() {

@@ -854,18 +854,19 @@
 
           <div class="card" style="margin-top:18px;">
             <div class="card-header">
-              <div>
-                <h3>Satılık Ürün Listesi <span class="muted small">(Opsiyonel)</span></h3>
-                <div class="muted small">Sık sattığınız krem, serum, güneş kremi gibi ürünleri buraya ekleyebilir veya satış anında elle yazabilirsiniz.</div>
+              <div class="pill-row">
+                <input type="checkbox" class="bulk-cb" data-bulk-all="products" title="Tüm ürünleri seç" />
+                <div>
+                  <h3>Satılık Ürün Listesi <span class="muted small">(Sadece Ürün Adı — Fiyat Satışta Girilir)</span></h3>
+                  <div class="muted small">Sık sattığınız krem, serum, başlık gibi ürünleri adlarıyla buraya ekleyebilir veya satış anında elle yazabilirsiniz.</div>
+                </div>
               </div>
+              <button type="button" class="btn xs danger-outline hidden" data-bulk-delete="products">Seçilenleri Sil (0)</button>
             </div>
             <form id="product-form" class="form-stack" style="margin-bottom:14px;">
-              <div class="grid-3">
+              <div class="grid-2">
                 <label>Ürün Adı
-                  <input name="name" placeholder="Örn: Güneş Kremi SPF 50" required />
-                </label>
-                <label>Varsayılan Fiyat (₺)
-                  <input name="default_price" type="number" min="0" step="0.01" placeholder="Örn: 650" />
+                  <input name="name" placeholder="Örn: Güneş Kremi SPF 50, Başlık, C20 Serum" required />
                 </label>
                 <div class="grid-2">
                   <label>Stok Adedi
