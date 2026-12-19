@@ -893,12 +893,7 @@ async function renderCustomerDetail(customerId) {
     const prods = rec && Array.isArray(rec.product_items) ? rec.product_items : [];
     if (!prods.length) return '';
     const labels = prods.map((pr) => `${pr.qty > 1 ? `${pr.name} × ${pr.qty}` : pr.name}${Number(pr.total_price || 0) > 0 ? ` (${formatMoney(pr.total_price)})` : ''}`);
-    const recPaid = Math.max(0, Number(rec.paid_amount || 0) - Number(rec.refunded_amount || 0));
-    const btnLabel = recPaid > 0.005 ? 'Ürün Makbuzu' : 'Ürün Fişi';
-    const makbuzBtn = !isSpec && rec && rec.id
-      ? `<button type="button" class="btn xs ghost" data-action="print-product-makbuz" data-rec-id="${escapeHTML(rec.id)}">${btnLabel}</button>`
-      : '';
-    return `<div class="muted small" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span><strong>Paket İçi Ürün:</strong> ${escapeHTML(labels.join(' • '))}</span>${makbuzBtn}</div>`;
+    return `<div class="muted small" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);"><strong>Paket İçi Ürün:</strong> ${escapeHTML(labels.join(' • '))}</div>`;
   };
 
   const pkgBox = $('#detail-packages-list');
