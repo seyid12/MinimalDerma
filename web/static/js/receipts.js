@@ -385,6 +385,9 @@ function renderMakbuz3Up(ctx) {
     setPrintOrientation(false, '0', '80mm');
     $('#print-sheet').innerHTML = buildThermal80MakbuzHTML(ctx);
     $('#print-modal').classList.remove('hidden');
+    if (typeof syncThermalPrintPageSize === 'function') {
+      requestAnimationFrame(() => syncThermalPrintPageSize());
+    }
     return;
   }
 

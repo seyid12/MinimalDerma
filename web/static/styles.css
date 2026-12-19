@@ -2067,44 +2067,71 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 }
 
 @media print {
-  body * { visibility: hidden; }
-  #print-sheet, #print-sheet * { visibility: visible; }
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  body > *:not(#print-modal) {
+    display: none !important;
+  }
+  #print-modal {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+  #print-modal-dialog {
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
   #print-sheet {
-    position: fixed;
-    inset: 0;
-    border: 0;
-    padding: 4px 8px;
-    background: #fff;
+    position: static !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
   }
   #print-sheet.thermal-80-mode {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: auto;
-    bottom: auto;
-    width: 78mm;
-    max-width: 78mm;
-    height: auto;
-    padding: 0;
-    margin: 0;
-    background: #fff;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
   }
   #print-sheet.thermal-80-mode .thermal-preview-stage {
-    display: block;
-    padding: 0;
-    margin: 0;
-    background: #fff;
-    border-radius: 0;
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+    border-radius: 0 !important;
   }
   #print-sheet.thermal-80-mode .thermal-receipt-80 {
-    width: 72mm;
-    max-width: 72mm;
-    margin: 0 auto;
-    padding: 2mm 1mm 8mm;
-    border: 0;
-    box-shadow: none;
-    color: #000;
-    background: #fff;
+    width: 72mm !important;
+    max-width: 72mm !important;
+    margin: 0 auto !important;
+    padding: 2mm 1mm 4mm !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: #000 !important;
+    background: #fff !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
   .makbuz-card {
     height: 85mm;

@@ -532,6 +532,23 @@ async function saveActiveForm(andPrint) {
   }
 }
 
+function syncThermalPrintPageSize() {
+  const sheet = $('#print-sheet');
+  if (!sheet || !sheet.classList.contains('thermal-80-mode')) return;
+  const receipt = sheet.querySelector('.thermal-receipt-80');
+  const px = receipt ? receipt.getBoundingClientRect().height : 520;
+  // Convert rendered CSS px (96dpi) to exact mm (+8mm safety buffer for thermal cutter)
+  // Chrome/Edge ignore `@page { size: 80mm auto; }` and fall back to A4; explicit mm height works reliably.
+  const heightMm = Math.max(90, Math.ceil(px / 3.7795275591) + 8);
+  let tag = document.getElementById('print-orientation-style');
+  if (!tag) {
+    tag = document.createElement('style');
+    tag.id = 'print-orientation-style';
+    document.head.appendChild(tag);
+  }
+  tag.textContent = `@media print { @page { size: 80mm ${heightMm}mm; margin: 0; } }`;
+}
+
 function setPrintOrientation(landscape, customMargin, pageSize) {
   let tag = document.getElementById('print-orientation-style');
   if (!tag) {
@@ -543,7 +560,7 @@ function setPrintOrientation(landscape, customMargin, pageSize) {
   const modeToggle = $('#print-makbuz-mode-toggle');
   if (pageSize === '80mm') {
     sheet?.classList.add('thermal-80-mode');
-    tag.textContent = `@media print { @page { size: 80mm auto; margin: 0; } }`;
+    tag.textContent = `@media print { @page { size: 80mm 160mm; margin: 0; } }`;
     return;
   }
   sheet?.classList.remove('thermal-80-mode');

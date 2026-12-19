@@ -145,7 +145,10 @@ function initFinanceAndLifecycleEvents() {
     }
   });
 
-  $('#do-print-btn').addEventListener('click', () => window.print());
+  $('#do-print-btn').addEventListener('click', () => {
+    if (typeof syncThermalPrintPageSize === 'function') syncThermalPrintPageSize();
+    window.print();
+  });
   $('#print-combined-makbuz-btn')?.addEventListener('click', () => openCombinedCustomerMakbuz(null));
 
   $('#receipt-download-btn').addEventListener('click', downloadViewingReceipt);
