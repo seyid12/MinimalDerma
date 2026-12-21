@@ -390,13 +390,14 @@ async function exportCustomersCSV() {
       showToast('Dışa aktarılacak müşteri bulunmuyor.', 'error');
       return;
     }
-    const headers = ['Ad Soyad', 'T.C. Kimlik No', 'Telefon', 'Özel Personel', 'Kalan Seans', 'Toplam Seans', 'Kalan Borç (TL)', 'Geciken Tutar (TL)', 'Kara Liste', 'Medikal Uyarı'];
+    const headers = ['Ad Soyad', 'T.C. Kimlik No', 'Telefon', 'Adres', 'Özel Personel', 'Kalan Seans', 'Toplam Seans', 'Kalan Borç (TL)', 'Geciken Tutar (TL)', 'Kara Liste', 'Medikal Uyarı'];
     const body = list.map((c) => {
       const med = [...(Array.isArray(c.medical_flags) ? c.medical_flags : []), String(c.medical_alert || '').trim()].filter(Boolean).join(' • ');
       return [
         c.full_name || '',
         c.tc_kimlik_no || '',
         c.phone || '',
+        c.address || '',
         c.preferred_staff_name || '',
         String(Number(c.remaining_sessions || 0)),
         String(Number(c.total_sessions || 0)),

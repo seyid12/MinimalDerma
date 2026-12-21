@@ -223,6 +223,7 @@ document.addEventListener('DOMContentLoaded', () => {
         full_name: String(fd.get('full_name') || '').trim(),
         phone: normalizePhoneE164(fd.get('phone')),
         tc_kimlik_no: tcKimlikNo,
+        address: String(fd.get('address') || '').trim(),
         birth_date: birthDate || null,
         skin_type_notes: String(fd.get('skin_type_notes') || '').trim(),
         preferred_staff_name: preferredStaff,
