@@ -343,27 +343,21 @@
 
     if (formType === 'installment_contract') {
       const curSel = Array.isArray(p.selected_services) ? p.selected_services.slice() : [];
-      let nextSel;
-      if (Array.isArray(p.auto_selected_services)) {
+      let nextSel = curSel;
+      if (Array.isArray(p.auto_selected_services) && p.auto_selected_services.length > 0) {
         const prevAutoSet = new Set(p.auto_selected_services.map((x) => String(x).toLocaleLowerCase('tr-TR')));
-        const userManualChecks = curSel.filter((x) => !prevAutoSet.has(String(x).toLocaleLowerCase('tr-TR')));
-        nextSel = summary.selected.slice();
-        for (const extra of userManualChecks) {
-          if (!nextSel.some((x) => x.toLocaleLowerCase('tr-TR') === String(extra).toLocaleLowerCase('tr-TR'))) {
-            nextSel.push(extra);
-          }
-        }
-      } else {
-        // Legacy contract without auto_selected_services: replace cleanly with active package selections so deleted services uncheck.
-        nextSel = summary.selected.slice();
+        nextSel = curSel.filter((x) => !prevAutoSet.has(String(x).toLocaleLowerCase('tr-TR')));
+      } else if (!Array.isArray(p.auto_selected_services)) {
+        // Legacy contract without auto_selected_services: clear previously auto-checked circles.
+        nextSel = [];
       }
 
       if (JSON.stringify(curSel) !== JSON.stringify(nextSel)) {
         p.selected_services = nextSel;
         changed = true;
       }
-      if (JSON.stringify(p.auto_selected_services || []) !== JSON.stringify(summary.selected)) {
-        p.auto_selected_services = summary.selected.slice();
+      if (!Array.isArray(p.auto_selected_services) || p.auto_selected_services.length > 0) {
+        p.auto_selected_services = [];
         changed = true;
       }
 
@@ -408,8 +402,8 @@
         tax_no: '',
         doc_type: '',
         doc_no: '',
-        selected_services: svcSummary.selected,
-        auto_selected_services: svcSummary.selected.slice(),
+        selected_services: [],
+        auto_selected_services: [],
         purchased_services: svcSummary.items,
         service_details: svcSummary.detailsText,
         validity_months: '12',
